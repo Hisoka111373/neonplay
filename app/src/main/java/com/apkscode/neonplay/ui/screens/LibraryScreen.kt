@@ -1,0 +1,1058 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package com.apkscode.neonplay.ui.screens
+
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.items as lazyItems
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.apkscode.neonplay.data.LibraryTab
+import com.apkscode.neonplay.data.MediaEntry
+import com.apkscode.neonplay.data.Playlist
+import com.apkscode.neonplay.data.SortMode
+import com.apkscode.neonplay.playback.PlayerEngine
+import com.apkscode.neonplay.ui.AppViewModel
+import com.apkscode.neonplay.ui.components.CyberBadge
+import com.apkscode.neonplay.ui.components.CyberChip
+import com.apkscode.neonplay.ui.components.CyberDialog
+import com.apkscode.neonplay.ui.components.EmptyState
+import com.apkscode.neonplay.ui.components.GlitchText
+import com.apkscode.neonplay.ui.components.MediaThumb
+import com.apkscode.neonplay.ui.components.MiniProgressBar
+import com.apkscode.neonplay.ui.components.NeonButton
+import com.apkscode.neonplay.ui.components.NeonIconButton
+import com.apkscode.neonplay.ui.components.NeonPanel
+import com.apkscode.neonplay.ui.components.NeonVisualizer
+import com.apkscode.neonplay.ui.components.SectionLabel
+import com.apkscode.neonplay.ui.components.WarningBanner
+import com.apkscode.neonplay.ui.theme.LocalCyber
+import com.apkscode.neonplay.ui.theme.Neon
+import com.apkscode.neonplay.util.asBytes
+import com.apkscode.neonplay.util.asClock
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.max
+
+@Composable
+fun LibraryScreen(vm: AppViewModel) {
+    val videos by vm.videos.collectAsState()
+    val audio by vm.audio.collectAsState()
+    val loading by vm.loading.collectAsState()
+    val error by vm.error.collectAsState()
+    val favorites by vm.store.favorites.collectAsState()
+    val playlists by vm.store.playlists.collectAsState()
+    val player by PlayerEngine.state.collectAsState()
+    val palette = LocalCyber.current
+    val accent = palette.accent
+    val context = LocalContext.current
+
+    var showSearch by remember { mutableStateOf(false) }
+    var optionsEntry by remember { mutableStateOf<MediaEntry?>(null) }
+    var addToListEntry by remember { mutableStateOf<MediaEntry?>(null) }
+    var createList by remember { mutableStateOf(false) }
+    var pendingAdd by remember { mutableStateOf<MediaEntry?>(null) }
+    var deleteList by remember { mutableStateOf<Playlist?>(null) }
+    var sortOpen by remember { mutableStateOf(false) }
+
+    val allMedia = remember(videos, audio) { videos + audio }
+    val byKey = remember(allMedia) { allMedia.associateBy { it.key } }
+    val base = when (vm.tab) {
+        LibraryTab.VIDEOS -> videos
+        LibraryTab.MUSIC -> audio
+        LibraryTab.FAVORITES -> allMedia.filter { it.key in favorites }
+        LibraryTab.LISTS -> emptyList()
+    }
+    val filtered = remember(base, vm.searchQuery, vm.sortMode) {
+        val query = vm.searchQuery.trim().lowercase()
+        val searched = if (query.isEmpty()) base else base.filter {
+            it.title.lowercase().contains(query) ||
+                it.artist.lowercase().contains(query) ||
+                it.album.lowercase().contains(query) ||
+                it.displayName.lowercase().contains(query)
+        }
+        when (vm.sortMode) {
+            SortMode.DATE -> searched.sortedByDescending { it.dateAdded }
+            SortMode.NAME -> searched.sortedBy { it.title.lowercase() }
+            SortMode.DURATION -> searched.sortedByDescending { it.durationMs }
+            SortMode.SIZE -> searched.sortedByDescending { it.sizeBytes }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Header(
+            accent = accent,
+            onSearch = { showSearch = !showSearch },
+            onRefresh = { vm.refresh() },
+            onSettings = { vm.openSettings() },
+        )
+        if (showSearch) {
+            SearchField(vm.searchQuery, accent) { vm.searchQuery = it }
+        }
+        TabsBar(
+            current = vm.tab,
+            videos = videos.size,
+            audio = audio.size,
+            favorites = favorites.size,
+            lists = playlists.size,
+            accent = accent,
+            onSelect = { vm.tab = it },
+        )
+        if (error != null) {
+            WarningBanner(
+                text = error.orEmpty(),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                onDismiss = { vm.clearError() },
+            )
+        }
+        if (vm.tab != LibraryTab.LISTS) {
+            LibraryToolbar(
+                count = filtered.size,
+                gridMode = vm.gridMode,
+                sortMode = vm.sortMode,
+                sortOpen = sortOpen,
+                accent = accent,
+                onPlayAll = { if (filtered.isNotEmpty()) vm.play(filtered, 0) },
+                onShuffle = {
+                    if (filtered.isNotEmpty()) vm.playPlaylist(filtered.shuffled(), shuffle = true)
+                },
+                onSortOpen = { sortOpen = it },
+                onSort = { vm.sortMode = it },
+                onToggleGrid = { vm.gridMode = !vm.gridMode },
+            )
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                vm.tab == LibraryTab.LISTS -> PlaylistContent(
+                    playlists = playlists,
+                    byKey = byKey,
+                    accent = accent,
+                    onCreate = { createList = true },
+                    onPlay = { playlist ->
+                        val entries = playlist.keys.mapNotNull { byKey[it] }
+                        if (entries.isNotEmpty()) vm.playPlaylist(entries)
+                    },
+                    onDelete = { deleteList = it },
+                )
+                loading && allMedia.isEmpty() -> LoadingState(accent)
+                filtered.isEmpty() -> EmptyState(
+                    icon = when (vm.tab) {
+                        LibraryTab.VIDEOS -> Icons.Rounded.VideoLibrary
+                        LibraryTab.MUSIC -> Icons.Rounded.MusicNote
+                        else -> Icons.Rounded.FavoriteBorder
+                    },
+                    title = if (vm.searchQuery.isBlank()) "sin señal" else "sin resultados",
+                    subtitle = when {
+                        vm.searchQuery.isNotBlank() -> "Prueba con otro término de búsqueda."
+                        vm.tab == LibraryTab.VIDEOS -> "No hay videos en este dispositivo. Añade archivos y pulsa refrescar."
+                        vm.tab == LibraryTab.MUSIC -> "No hay audio MP3 o música detectada."
+                        else -> "Marca tus videos y canciones favoritas con el corazón."
+                    },
+                    modifier = Modifier.align(Alignment.Center),
+                    accent = accent,
+                )
+                vm.tab == LibraryTab.VIDEOS && vm.gridMode -> LazyVerticalGrid(
+                    columns = GridCells.Adaptive(158.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    gridItems(filtered, key = { it.key }) { entry ->
+                        VideoCard(
+                            entry = entry,
+                            accent = accent,
+                            isFavorite = entry.key in favorites,
+                            isPlaying = player.mediaKey == entry.key,
+                            onClick = {
+                                val index = filtered.indexOfFirst { it.key == entry.key }
+                                vm.play(filtered, max(index, 0))
+                            },
+                            onOptions = { optionsEntry = entry },
+                        )
+                    }
+                }
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    lazyItems(filtered, key = { it.key }) { entry ->
+                        MediaRow(
+                            entry = entry,
+                            accent = accent,
+                            isFavorite = entry.key in favorites,
+                            isPlaying = player.mediaKey == entry.key,
+                            isAudioPlaying = player.isPlaying,
+                            onClick = {
+                                val index = filtered.indexOfFirst { it.key == entry.key }
+                                vm.play(filtered, max(index, 0))
+                            },
+                            onFavorite = { vm.store.toggleFavorite(entry.key) },
+                            onOptions = { optionsEntry = entry },
+                        )
+                    }
+                }
+            }
+        }
+
+        MiniPlayer(
+            vm = vm,
+            player = player,
+            accent = accent,
+        )
+        BottomBar(
+            accent = accent,
+            onLibrary = { vm.tab = LibraryTab.VIDEOS },
+            onEditor = { vm.openEditor() },
+            onSettings = { vm.openSettings() },
+        )
+    }
+
+    optionsEntry?.let { entry ->
+        CyberDialog(title = "opciones", onDismiss = { optionsEntry = null }, accent = accent) {
+            Column {
+                ActionRow(Icons.Rounded.PlayArrow, "Reproducir ahora") {
+                    optionsEntry = null
+                    vm.playEntry(entry)
+                }
+                ActionRow(Icons.Rounded.PlaylistPlay, "Reproducir siguiente") {
+                    optionsEntry = null
+                    PlayerEngine.enqueueNext(context, entry)
+                }
+                ActionRow(
+                    if (entry.key in favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    if (entry.key in favorites) "Quitar de favoritos" else "Añadir a favoritos",
+                ) {
+                    vm.store.toggleFavorite(entry.key)
+                    optionsEntry = null
+                }
+                ActionRow(Icons.Rounded.PlaylistAdd, "Añadir a una lista") {
+                    optionsEntry = null
+                    addToListEntry = entry
+                }
+                if (entry.isVideo) {
+                    ActionRow(Icons.Rounded.Tune, "Editar video") {
+                        optionsEntry = null
+                        vm.openEditor(entry)
+                    }
+                }
+                ActionRow(Icons.Rounded.Share, "Compartir") {
+                    optionsEntry = null
+                    shareEntry(context, entry)
+                }
+            }
+        }
+    }
+
+    addToListEntry?.let { entry ->
+        CyberDialog(title = "añadir a lista", onDismiss = { addToListEntry = null }, accent = accent) {
+            Column {
+                if (playlists.isEmpty()) {
+                    Text(
+                        "Todavía no tienes listas.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Neon.Dim,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+                playlists.forEach { playlist ->
+                    ActionRow(Icons.Rounded.PlaylistAdd, "${playlist.name} (${playlist.keys.size})") {
+                        vm.store.addToPlaylist(playlist.id, listOf(entry.key))
+                        addToListEntry = null
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                NeonButton(
+                    text = "Crear lista nueva",
+                    icon = Icons.Rounded.Add,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        pendingAdd = entry
+                        addToListEntry = null
+                        createList = true
+                    },
+                )
+            }
+        }
+    }
+
+    if (createList) {
+        var name by remember { mutableStateOf("") }
+        CyberDialog(title = "nueva lista", onDismiss = { createList = false }, accent = accent) {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text("NOMBRE DE LA LISTA", style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = neonFieldColors(accent),
+                    shape = RoundedCornerShape(10.dp),
+                )
+                Spacer(Modifier.height(14.dp))
+                NeonButton(
+                    text = "Crear",
+                    icon = Icons.Rounded.Add,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val playlist = vm.store.createPlaylist(name)
+                        pendingAdd?.let { vm.store.addToPlaylist(playlist.id, listOf(it.key)) }
+                        pendingAdd = null
+                        createList = false
+                    },
+                )
+            }
+        }
+    }
+
+    deleteList?.let { playlist ->
+        CyberDialog(title = "borrar lista", onDismiss = { deleteList = null }, accent = accent) {
+            Column {
+                Text(
+                    "¿Borrar \"${playlist.name}\"? Los archivos no se eliminan.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Neon.Dim,
+                )
+                Spacer(Modifier.height(14.dp))
+                NeonButton(
+                    text = "Borrar",
+                    icon = Icons.Rounded.Delete,
+                    modifier = Modifier.fillMaxWidth(),
+                    accent = Neon.Danger,
+                    onClick = {
+                        vm.store.deletePlaylist(playlist.id)
+                        deleteList = null
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(
+    accent: Color,
+    onSearch: () -> Unit,
+    onRefresh: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                GlitchText(
+                    text = "NEON",
+                    style = MaterialTheme.typography.headlineLarge,
+                )
+                Text(
+                    text = "PLAY",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = accent,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "v1.0",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Neon.Dim2,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+            Text(
+                text = "CYBER MEDIA STATION // 88.4 MHz",
+                style = MaterialTheme.typography.labelSmall,
+                color = Neon.Dim,
+            )
+        }
+        NeonIconButton(Icons.Rounded.Search, "Buscar", size = 38.dp, tint = accent, onClick = onSearch)
+        Spacer(Modifier.width(6.dp))
+        NeonIconButton(Icons.Rounded.Refresh, "Refrescar", size = 38.dp, tint = accent, onClick = onRefresh)
+        Spacer(Modifier.width(6.dp))
+        NeonIconButton(Icons.Rounded.Settings, "Ajustes", size = 38.dp, tint = accent, onClick = onSettings)
+    }
+}
+
+@Composable
+private fun SearchField(query: String, accent: Color, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        singleLine = true,
+        placeholder = {
+            Text(
+                "BUSCAR TÍTULO, ARTISTA O ARCHIVO",
+                style = MaterialTheme.typography.labelSmall,
+                color = Neon.Dim2,
+            )
+        },
+        leadingIcon = {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        colors = neonFieldColors(accent),
+        shape = RoundedCornerShape(12.dp),
+    )
+}
+
+@Composable
+private fun neonFieldColors(accent: Color) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = accent,
+    unfocusedBorderColor = Neon.Dim2.copy(alpha = 0.5f),
+    cursorColor = accent,
+    focusedTextColor = Neon.Text,
+    unfocusedTextColor = Neon.Text,
+    focusedContainerColor = Neon.Surface.copy(alpha = 0.7f),
+    unfocusedContainerColor = Neon.Surface.copy(alpha = 0.55f),
+)
+
+@Composable
+private fun TabsBar(
+    current: LibraryTab,
+    videos: Int,
+    audio: Int,
+    favorites: Int,
+    lists: Int,
+    accent: Color,
+    onSelect: (LibraryTab) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        CyberChip("Videos $videos", current == LibraryTab.VIDEOS, accent = accent) {
+            onSelect(LibraryTab.VIDEOS)
+        }
+        CyberChip("Música $audio", current == LibraryTab.MUSIC, accent = accent) {
+            onSelect(LibraryTab.MUSIC)
+        }
+        CyberChip("Favoritos $favorites", current == LibraryTab.FAVORITES, accent = accent) {
+            onSelect(LibraryTab.FAVORITES)
+        }
+        CyberChip("Listas $lists", current == LibraryTab.LISTS, accent = accent) {
+            onSelect(LibraryTab.LISTS)
+        }
+    }
+}
+
+@Composable
+private fun LibraryToolbar(
+    count: Int,
+    gridMode: Boolean,
+    sortMode: SortMode,
+    sortOpen: Boolean,
+    accent: Color,
+    onPlayAll: () -> Unit,
+    onShuffle: () -> Unit,
+    onSortOpen: (Boolean) -> Unit,
+    onSort: (SortMode) -> Unit,
+    onToggleGrid: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$count ELEMENTOS",
+            style = MaterialTheme.typography.labelSmall,
+            color = Neon.Dim,
+            modifier = Modifier.weight(1f),
+        )
+        CyberChip("Play", false, accent = accent, leading = Icons.Rounded.PlayArrow, onClick = onPlayAll)
+        Spacer(Modifier.width(6.dp))
+        CyberChip("Mix", false, accent = accent, leading = Icons.Rounded.Shuffle, onClick = onShuffle)
+        Spacer(Modifier.width(6.dp))
+        Box {
+            NeonIconButton(
+                Icons.Rounded.Sort,
+                "Ordenar",
+                size = 32.dp,
+                tint = accent,
+                onClick = { onSortOpen(true) },
+            )
+            DropdownMenu(
+                expanded = sortOpen,
+                onDismissRequest = { onSortOpen(false) },
+                modifier = Modifier.background(Neon.Surface2),
+            ) {
+                SortMode.entries.forEach { mode ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                mode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (mode == sortMode) accent else Neon.Text,
+                            )
+                        },
+                        onClick = {
+                            onSort(mode)
+                            onSortOpen(false)
+                        },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        NeonIconButton(
+            if (gridMode) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+            "Vista",
+            size = 32.dp,
+            tint = accent,
+            onClick = onToggleGrid,
+        )
+    }
+}
+
+@Composable
+private fun VideoCard(
+    entry: MediaEntry,
+    accent: Color,
+    isFavorite: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    onOptions: () -> Unit,
+) {
+    val shape = RoundedCornerShape(13.dp)
+    Column(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (isPlaying) accent.copy(alpha = 0.10f) else Neon.Surface.copy(alpha = 0.6f))
+            .border(
+                1.dp,
+                if (isPlaying) accent.copy(alpha = 0.85f) else Neon.Dim2.copy(alpha = 0.35f),
+                shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(7.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            MediaThumb(
+                entry = entry,
+                modifier = Modifier.fillMaxSize(),
+                accent = accent,
+                showPlayBadge = true,
+            )
+            CyberBadge(
+                text = entry.durationMs.asClock(),
+                accent = accent,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(7.dp),
+            )
+            if (entry.width > 0 && entry.height > 0) {
+                CyberBadge(
+                    text = if (entry.height >= entry.width) "9:16" else "16:9",
+                    accent = Neon.Magenta,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(7.dp),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                if (isFavorite) {
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = Neon.Magenta,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable(onClick = onOptions),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "Opciones",
+                        tint = Neon.Text,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+            if (isPlaying) {
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .border(1.dp, accent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = entry.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = Neon.Text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "${entry.width}×${entry.height} • ${entry.sizeBytes.asBytes()}",
+            style = MaterialTheme.typography.labelSmall,
+            color = Neon.Dim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun MediaRow(
+    entry: MediaEntry,
+    accent: Color,
+    isFavorite: Boolean,
+    isPlaying: Boolean,
+    isAudioPlaying: Boolean,
+    onClick: () -> Unit,
+    onFavorite: () -> Unit,
+    onOptions: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isPlaying) accent.copy(alpha = 0.10f) else Neon.Surface.copy(alpha = 0.5f))
+            .border(
+                1.dp,
+                if (isPlaying) accent.copy(alpha = 0.75f) else Neon.Dim2.copy(alpha = 0.25f),
+                RoundedCornerShape(12.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(58.dp)) {
+            MediaThumb(entry, Modifier.fillMaxSize(), accent = accent)
+            if (isPlaying) {
+                NeonVisualizer(
+                    active = isAudioPlaying,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(15.dp)
+                        .padding(horizontal = 4.dp),
+                    bars = 10,
+                    accent = accent,
+                    accent2 = LocalCyber.current.accent2,
+                )
+            }
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isPlaying) accent else Neon.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (entry.isVideo) {
+                    "${entry.width}×${entry.height} • ${entry.durationMs.asClock()}"
+                } else {
+                    "${entry.artist} • ${entry.durationMs.asClock()}"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = Neon.Dim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            contentDescription = "Favorito",
+            tint = if (isFavorite) Neon.Magenta else Neon.Dim2,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onFavorite)
+                .padding(8.dp),
+        )
+        Icon(
+            Icons.Rounded.MoreVert,
+            contentDescription = "Opciones",
+            tint = Neon.Dim,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOptions)
+                .padding(8.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlaylistContent(
+    playlists: List<Playlist>,
+    byKey: Map<String, MediaEntry>,
+    accent: Color,
+    onCreate: () -> Unit,
+    onPlay: (Playlist) -> Unit,
+    onDelete: (Playlist) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${playlists.size} LISTAS",
+                style = MaterialTheme.typography.labelSmall,
+                color = Neon.Dim,
+                modifier = Modifier.weight(1f),
+            )
+            NeonButton("Nueva lista", icon = Icons.Rounded.Add, onClick = onCreate)
+        }
+        if (playlists.isEmpty()) {
+            EmptyState(
+                icon = Icons.Rounded.PlaylistPlay,
+                title = "sin listas",
+                subtitle = "Crea listas para mezclar videos y música en tu propio orden.",
+                accent = accent,
+            )
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                lazyItems(playlists, key = { it.id }) { playlist ->
+                    val entries = playlist.keys.mapNotNull { byKey[it] }
+                    NeonPanel(Modifier.fillMaxWidth(), accent = accent) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier
+                                        .size(54.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(accent.copy(alpha = 0.25f), Neon.Magenta.copy(alpha = 0.18f)),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.PlaylistPlay, null, tint = accent, modifier = Modifier.size(26.dp))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        playlist.name.uppercase(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Neon.Text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "${entries.size} PISTAS • ${entries.sumOf { it.durationMs }.asClock()}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Neon.Dim,
+                                    )
+                                }
+                                NeonIconButton(
+                                    Icons.Rounded.PlayArrow,
+                                    "Reproducir lista",
+                                    size = 36.dp,
+                                    tint = accent,
+                                    onClick = { onPlay(playlist) },
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                NeonIconButton(
+                                    Icons.Rounded.Delete,
+                                    "Borrar lista",
+                                    size = 36.dp,
+                                    tint = Neon.Danger,
+                                    onClick = { onDelete(playlist) },
+                                )
+                            }
+                            if (entries.isNotEmpty()) {
+                                Spacer(Modifier.height(9.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    entries.take(6).forEach { entry ->
+                                        MediaThumb(
+                                            entry,
+                                            Modifier.size(38.dp),
+                                            accent = accent,
+                                            showFrame = false,
+                                        )
+                                    }
+                                    if (entries.size > 6) {
+                                        Text(
+                                            "+${entries.size - 6}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Neon.Dim,
+                                            modifier = Modifier.align(Alignment.CenterVertically),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayer(vm: AppViewModel, player: com.apkscode.neonplay.playback.PlayerUiState, accent: Color) {
+    val entry = remember(player.mediaKey) { vm.findEntry(player.mediaKey) }
+    if (entry == null) return
+    Column {
+        MiniProgressBar(
+            fraction = if (player.durationMs > 0) player.positionMs.toFloat() / player.durationMs else 0f,
+            accent = accent,
+            accent2 = LocalCyber.current.accent2,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Neon.Surface.copy(alpha = 0.92f))
+                .clickable { vm.openPlayer() }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MediaThumb(entry, Modifier.size(42.dp), accent = accent)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    entry.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (entry.isVideo) "VIDEO • ${player.positionMs.asClock()}" else entry.artist,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Neon.Dim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            NeonIconButton(
+                if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                "Play/Pausa",
+                size = 34.dp,
+                tint = accent,
+                onClick = { PlayerEngine.toggle() },
+            )
+            Spacer(Modifier.width(6.dp))
+            NeonIconButton(
+                Icons.Rounded.SkipNext,
+                "Siguiente",
+                size = 34.dp,
+                tint = accent,
+                onClick = { PlayerEngine.next() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(accent: Color, onLibrary: () -> Unit, onEditor: () -> Unit, onSettings: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Neon.Surface.copy(alpha = 0.96f))
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(accent.copy(alpha = 0.45f), Color.Transparent),
+                ),
+                shape = RoundedCornerShape(0.dp),
+            )
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BottomItem(Icons.Rounded.LibraryMusic, "BIBLIOTECA", true, accent, onLibrary)
+        BottomItem(Icons.Rounded.Tune, "EDITOR", false, accent, onEditor)
+        BottomItem(Icons.Rounded.Settings, "AJUSTES", false, accent, onSettings)
+    }
+}
+
+@Composable
+private fun BottomItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (selected) accent else Neon.Dim2,
+            modifier = Modifier.size(21.dp),
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) accent else Neon.Dim2,
+        )
+    }
+}
+
+@Composable
+private fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = LocalCyber.current.accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = Neon.Text)
+    }
+}
+
+@Composable
+private fun LoadingState(accent: Color) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        GlitchText("ESCANEANDO", style = MaterialTheme.typography.headlineMedium, color = accent)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "BUSCANDO SEÑAL EN EL DISPOSITIVO...",
+            style = MaterialTheme.typography.labelSmall,
+            color = Neon.Dim,
+        )
+        Spacer(Modifier.height(16.dp))
+        NeonVisualizer(
+            active = true,
+            modifier = Modifier.fillMaxWidth(0.7f).height(48.dp),
+            accent = accent,
+            accent2 = LocalCyber.current.accent2,
+        )
+    }
+}
+
+private fun shareEntry(context: android.content.Context, entry: MediaEntry) {
+    com.apkscode.neonplay.util.ShareUtils.share(context, entry)
+}
