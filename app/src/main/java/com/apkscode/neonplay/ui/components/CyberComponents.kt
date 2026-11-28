@@ -90,6 +90,7 @@ fun CyberBackdrop(
     modifier: Modifier = Modifier,
     showGrid: Boolean = true,
     showScanlines: Boolean = true,
+    showGlow: Boolean = true,
 ) {
     val palette = LocalCyber.current
     val accent = palette.accent
@@ -113,24 +114,26 @@ fun CyberBackdrop(
                 listOf(Neon.BgDeep, Neon.Bg, Color(0xFF060B18), Neon.BgDeep),
             ),
         )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(accent.copy(alpha = 0.16f), Color.Transparent),
-                center = Offset(size.width * 0.12f, size.height * 0.08f),
+        if (showGlow) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.16f), Color.Transparent),
+                    center = Offset(size.width * 0.12f, size.height * 0.08f),
+                    radius = size.width * 0.75f,
+                ),
                 radius = size.width * 0.75f,
-            ),
-            radius = size.width * 0.75f,
-            center = Offset(size.width * 0.12f, size.height * 0.08f),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(accent2.copy(alpha = 0.13f), Color.Transparent),
-                center = Offset(size.width * 0.95f, size.height * 0.4f),
+                center = Offset(size.width * 0.12f, size.height * 0.08f),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent2.copy(alpha = 0.13f), Color.Transparent),
+                    center = Offset(size.width * 0.95f, size.height * 0.4f),
+                    radius = size.width * 0.7f,
+                ),
                 radius = size.width * 0.7f,
-            ),
-            radius = size.width * 0.7f,
-            center = Offset(size.width * 0.95f, size.height * 0.4f),
-        )
+                center = Offset(size.width * 0.95f, size.height * 0.4f),
+            )
+        }
         if (showGrid) {
             val horizon = size.height * 0.58f
             val vanish = Offset(size.width / 2f, horizon)

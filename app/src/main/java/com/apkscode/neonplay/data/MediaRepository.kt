@@ -195,6 +195,39 @@ object MediaRepository {
             }
         }
 
+    suspend fun findLyrics(context: Context, entry: MediaEntry): Pair<Uri, String>? =
+        withContext(Dispatchers.IO) {
+            if (entry.isVideo || Build.VERSION.SDK_INT < 29) return@withContext null
+            val base = entry.displayName.substringBeforeLast('.', entry.displayName)
+            val collection = MediaStore.Files.getContentUri("external")
+            val projection = arrayOf(
+                MediaStore.Files.FileColumns._ID,
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+            )
+            try {
+                context.contentResolver.query(
+                    collection,
+                    projection,
+                    "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ? AND " +
+                        "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?",
+                    arrayOf("%${entry.relativePath}%", "$base%"),
+                    null,
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(nameCol) ?: continue
+                        if (!name.lowercase().endsWith(".lrc")) continue
+                        val id = cursor.getLong(idCol)
+                        return@withContext ContentUris.withAppendedId(collection, id) to "text/plain"
+                    }
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
     fun loadThumbnail(context: Context, entry: MediaEntry, sizePx: Int = 512): Bitmap? {
         val cacheKey = "${entry.key}@$sizePx"
         thumbCache.get(cacheKey)?.let { return it }

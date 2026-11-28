@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +89,7 @@ private fun NeonRoot(vm: AppViewModel) {
     val context = LocalContext.current
     val palette = vm.palette
     var granted by remember { mutableStateOf(hasMediaPermission(context)) }
+    val glow by vm.glow.collectAsState()
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -146,6 +148,7 @@ private fun NeonRoot(vm: AppViewModel) {
             CyberBackdrop(
                 showGrid = vm.showGrid,
                 showScanlines = vm.scanlines,
+                showGlow = glow,
             )
             if (granted) {
                 when (vm.screen) {

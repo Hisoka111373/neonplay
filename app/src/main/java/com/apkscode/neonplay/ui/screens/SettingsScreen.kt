@@ -63,6 +63,9 @@ fun SettingsScreen(vm: AppViewModel) {
     val audio by vm.audio.collectAsState()
     val favorites by vm.store.favorites.collectAsState()
     val playlists by vm.store.playlists.collectAsState()
+    val hud by vm.hud.collectAsState()
+    val gestures by vm.gestures.collectAsState()
+    val glow by vm.glow.collectAsState()
     var cacheCleared by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
 
@@ -138,6 +141,27 @@ fun SettingsScreen(vm: AppViewModel) {
                         accent = accent,
                         onCheckedChange = { vm.updateGrid(it) },
                     )
+                    ToggleRow(
+                        title = "HUD táctil",
+                        subtitle = "Controles sobre la pantalla de reproducción",
+                        checked = hud,
+                        accent = accent,
+                        onCheckedChange = { vm.updateHud(it) },
+                    )
+                    ToggleRow(
+                        title = "Gestos de reproducción",
+                        subtitle = "Doble toque, deslizamientos y volumen",
+                        checked = gestures,
+                        accent = accent,
+                        onCheckedChange = { vm.updateGestures(it) },
+                    )
+                    ToggleRow(
+                        title = "Resplandor de fondo",
+                        subtitle = "Aura neón detrás de la interfaz",
+                        checked = glow,
+                        accent = accent,
+                        onCheckedChange = { vm.updateGlow(it) },
+                    )
                 }
             }
 
@@ -171,6 +195,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     CapabilityRow("VIDEO", "MP4 • MKV • WEBM • AVI • 3GP • HDR", accent)
                     CapabilityRow("AUDIO", "MP3 • AAC • FLAC • OGG • WAV • M4A", accent2)
                     CapabilityRow("EDITOR", "RECORTE • UNIÓN • VELOCIDAD • ROTACIÓN • FILTROS", accent)
+                    CapabilityRow("LISTAS", "NORMAL • INTELIGENTES • M3U", accent2)
                     CapabilityRow("SALIDA", "MP4 H.264/AAC • AUDIO M4A", accent2)
                     CapabilityRow("GESTOS", "DOBLE TOQUE • VOLUMEN • BRILLO • BLOQUEO", accent)
                 }

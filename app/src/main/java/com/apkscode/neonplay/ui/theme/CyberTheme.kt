@@ -43,6 +43,8 @@ data class CyberPalette(
     val accent2: Color = Neon.Magenta,
     val scanlines: Boolean = true,
     val grid: Boolean = true,
+    val hud: Boolean = true,
+    val glow: Boolean = true,
 )
 
 val LocalCyber = staticCompositionLocalOf { CyberPalette() }

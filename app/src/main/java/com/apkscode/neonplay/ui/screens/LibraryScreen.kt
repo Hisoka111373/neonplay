@@ -3,6 +3,9 @@
 package com.apkscode.neonplay.ui.screens
 
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,10 +36,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -70,6 +76,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +93,7 @@ import com.apkscode.neonplay.LocalMediaDeleteHandler
 import com.apkscode.neonplay.data.LibraryTab
 import com.apkscode.neonplay.data.MediaEntry
 import com.apkscode.neonplay.data.Playlist
+import com.apkscode.neonplay.data.SmartRule
 import com.apkscode.neonplay.data.SortMode
 import com.apkscode.neonplay.playback.PlayerEngine
 import com.apkscode.neonplay.ui.AppViewModel
@@ -106,7 +114,13 @@ import com.apkscode.neonplay.ui.theme.LocalCyber
 import com.apkscode.neonplay.ui.theme.Neon
 import com.apkscode.neonplay.util.asBytes
 import com.apkscode.neonplay.util.asClock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 import kotlin.math.max
 
 @Composable
@@ -119,6 +133,7 @@ fun LibraryScreen(vm: AppViewModel) {
     val trash by vm.store.trash.collectAsState()
     val trashItems by vm.trashItems.collectAsState()
     val playlists by vm.store.playlists.collectAsState()
+    val stats by vm.store.stats.collectAsState()
     val player by PlayerEngine.state.collectAsState()
     val palette = LocalCyber.current
     val accent = palette.accent
@@ -129,12 +144,66 @@ fun LibraryScreen(vm: AppViewModel) {
     var optionsEntry by remember { mutableStateOf<MediaEntry?>(null) }
     var addToListEntry by remember { mutableStateOf<MediaEntry?>(null) }
     var createList by remember { mutableStateOf(false) }
+    var createSmartList by remember { mutableStateOf(false) }
     var pendingAdd by remember { mutableStateOf<MediaEntry?>(null) }
+    var exportTarget by remember { mutableStateOf<Playlist?>(null) }
+    var exportName by remember { mutableStateOf("") }
     var deleteList by remember { mutableStateOf<Playlist?>(null) }
     var renameList by remember { mutableStateOf<Playlist?>(null) }
     var permanentEntry by remember { mutableStateOf<MediaEntry?>(null) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val result = runCatching {
+                    val stream = context.contentResolver.openInputStream(uri)
+                        ?: error("ARCHIVO NO DISPONIBLE")
+                    val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+                    vm.importM3U(text)
+                }
+                withContext(Dispatchers.Main) {
+                    val message = result.fold(
+                        onSuccess = { "$it pistas enlazadas" },
+                        onFailure = { "No se pudo importar el M3U" },
+                    )
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
+    ) { uri ->
+        val target = exportTarget
+        exportTarget = null
+        exportName = ""
+        if (uri != null && target != null) {
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    val stream = context.contentResolver.openOutputStream(uri)
+                        ?: error("ARCHIVO NO DISPONIBLE")
+                    stream.use { output ->
+                        OutputStreamWriter(output, Charsets.UTF_8).use { writer ->
+                            writer.write(vm.exportM3U(target))
+                        }
+                    }
+                    true
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        if (ok) "M3U exportado" else "No se pudo exportar el M3U",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
 
     val allMedia = remember(videos, audio) { videos + audio }
     val byKey = remember(allMedia) { allMedia.associateBy { it.key } }
@@ -145,7 +214,7 @@ fun LibraryScreen(vm: AppViewModel) {
         LibraryTab.LISTS -> emptyList()
         LibraryTab.TRASH -> trashItems
     }
-    val filtered = remember(base, vm.searchQuery, vm.sortMode) {
+    val filtered = remember(base, vm.searchQuery, vm.sortMode, stats) {
         val query = vm.searchQuery.trim().lowercase()
         val searched = if (query.isEmpty()) base else base.filter {
             it.title.lowercase().contains(query) ||
@@ -158,6 +227,11 @@ fun LibraryScreen(vm: AppViewModel) {
             SortMode.NAME -> searched.sortedBy { it.title.lowercase() }
             SortMode.DURATION -> searched.sortedByDescending { it.durationMs }
             SortMode.SIZE -> searched.sortedByDescending { it.sizeBytes }
+            SortMode.PLAYED -> searched.sortedWith(
+                compareByDescending<MediaEntry> { stats[it.key]?.count ?: 0 }
+                    .thenByDescending { stats[it.key]?.lastPlayed ?: 0L }
+                    .thenByDescending { it.dateAdded },
+            )
         }
     }
 
@@ -222,12 +296,22 @@ fun LibraryScreen(vm: AppViewModel) {
                     byKey = byKey,
                     accent = accent,
                     onCreate = { createList = true },
+                    onCreateSmart = { createSmartList = true },
+                    onImport = { importLauncher.launch(arrayOf("*/*")) },
+                    onResolve = { vm.resolvePlaylist(it) },
                     onPlay = { playlist ->
-                        val entries = playlist.keys.mapNotNull { byKey[it] }
+                        val entries = vm.resolvePlaylist(playlist)
                         if (entries.isNotEmpty()) vm.playPlaylist(entries)
                     },
                     onDelete = { deleteList = it },
                     onRename = { renameList = it },
+                    onExport = { playlist ->
+                        exportTarget = playlist
+                        exportName = "${playlist.name}.m3u"
+                    },
+                    onMove = { playlist, from, to ->
+                        vm.store.moveInPlaylist(playlist.id, from, to)
+                    },
                 )
                 loading && allMedia.isEmpty() -> LoadingState(accent)
                 filtered.isEmpty() -> EmptyState(
@@ -262,6 +346,7 @@ fun LibraryScreen(vm: AppViewModel) {
                             accent = accent,
                             isFavorite = entry.key in favorites,
                             isPlaying = player.mediaKey == entry.key,
+                            playCount = stats[entry.key]?.count ?: 0,
                             onClick = {
                                 val index = filtered.indexOfFirst { it.key == entry.key }
                                 vm.play(filtered, max(index, 0))
@@ -282,6 +367,7 @@ fun LibraryScreen(vm: AppViewModel) {
                             isFavorite = entry.key in favorites,
                             isPlaying = player.mediaKey == entry.key,
                             isAudioPlaying = player.isPlaying,
+                            playCount = stats[entry.key]?.count ?: 0,
                             onClick = {
                                 val index = filtered.indexOfFirst { it.key == entry.key }
                                 vm.play(filtered, max(index, 0))
@@ -413,6 +499,77 @@ fun LibraryScreen(vm: AppViewModel) {
                         pendingAdd?.let { vm.store.addToPlaylist(playlist.id, listOf(it.key)) }
                         pendingAdd = null
                         createList = false
+                    },
+                )
+            }
+        }
+    }
+
+    if (createSmartList) {
+        var name by remember { mutableStateOf("") }
+        var rule by remember { mutableStateOf(SmartRule.RECENT) }
+        CyberDialog(title = "lista inteligente", onDismiss = { createSmartList = false }, accent = accent) {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text("NOMBRE DE LA LISTA", style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = neonFieldColors(accent),
+                    shape = RoundedCornerShape(10.dp),
+                )
+                Spacer(Modifier.height(14.dp))
+                Text("REGLA", style = MaterialTheme.typography.labelSmall, color = Neon.Dim)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SmartRule.entries.forEach { option ->
+                        CyberChip(option.label, option == rule, accent = accent) { rule = option }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                NeonButton(
+                    text = "Crear",
+                    icon = Icons.Rounded.Add,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        vm.store.createSmartPlaylist(name, rule)
+                        createSmartList = false
+                    },
+                )
+            }
+        }
+    }
+
+    exportTarget?.let { playlist ->
+        CyberDialog(title = "exportar m3u", onDismiss = { exportTarget = null }, accent = accent) {
+            Column {
+                Text(
+                    "Guarda \"${playlist.name}\" como lista M3U.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Neon.Dim,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = exportName,
+                    onValueChange = { exportName = it },
+                    singleLine = true,
+                    placeholder = { Text("NOMBRE DEL ARCHIVO", style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = neonFieldColors(accent),
+                    shape = RoundedCornerShape(10.dp),
+                )
+                Spacer(Modifier.height(14.dp))
+                NeonButton(
+                    text = "Guardar",
+                    icon = Icons.Rounded.Share,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val name = exportName.trim().ifBlank { playlist.name }
+                        exportLauncher.launch(if (name.contains('.')) name else "$name.m3u")
                     },
                 )
             }
@@ -734,6 +891,7 @@ private fun VideoCard(
     accent: Color,
     isFavorite: Boolean,
     isPlaying: Boolean,
+    playCount: Int,
     onClick: () -> Unit,
     onOptions: () -> Unit,
 ) {
@@ -757,6 +915,15 @@ private fun VideoCard(
                 accent = accent,
                 showPlayBadge = true,
             )
+            if (playCount > 0) {
+                CyberBadge(
+                    text = "$playCount REPROD.",
+                    accent = Neon.Magenta,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(7.dp),
+                )
+            }
             CyberBadge(
                 text = entry.durationMs.asClock(),
                 accent = accent,
@@ -851,6 +1018,7 @@ private fun MediaRow(
     isFavorite: Boolean,
     isPlaying: Boolean,
     isAudioPlaying: Boolean,
+    playCount: Int,
     onClick: () -> Unit,
     onFavorite: () -> Unit,
     onOptions: () -> Unit,
@@ -895,12 +1063,13 @@ private fun MediaRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
+            val details = if (entry.isVideo) {
+                "${entry.width}×${entry.height} • ${entry.durationMs.asClock()}"
+            } else {
+                "${entry.artist} • ${entry.durationMs.asClock()}"
+            }
             Text(
-                text = if (entry.isVideo) {
-                    "${entry.width}×${entry.height} • ${entry.durationMs.asClock()}"
-                } else {
-                    "${entry.artist} • ${entry.durationMs.asClock()}"
-                },
+                text = if (playCount > 0) "$details • $playCount reprod." else details,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Neon.Dim,
                 maxLines = 1,
@@ -936,14 +1105,20 @@ private fun PlaylistContent(
     byKey: Map<String, MediaEntry>,
     accent: Color,
     onCreate: () -> Unit,
+    onCreateSmart: () -> Unit,
+    onImport: () -> Unit,
+    onResolve: (Playlist) -> List<MediaEntry>,
     onPlay: (Playlist) -> Unit,
     onDelete: (Playlist) -> Unit,
     onRename: (Playlist) -> Unit,
+    onExport: (Playlist) -> Unit,
+    onMove: (Playlist, Int, Int) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -951,15 +1126,19 @@ private fun PlaylistContent(
                 text = "${playlists.size} LISTAS",
                 style = MaterialTheme.typography.labelSmall,
                 color = Neon.Dim,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.padding(end = 12.dp),
             )
+            NeonButton("Importar M3U", icon = Icons.Rounded.Folder, onClick = onImport)
+            Spacer(Modifier.width(6.dp))
+            NeonButton("Inteligente", icon = Icons.Rounded.Tune, onClick = onCreateSmart)
+            Spacer(Modifier.width(6.dp))
             NeonButton("Nueva lista", icon = Icons.Rounded.Add, onClick = onCreate)
         }
         if (playlists.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.PlaylistPlay,
                 title = "sin listas",
-                subtitle = "Crea listas para mezclar videos y música en tu propio orden.",
+                subtitle = "Crea listas, importa M3U o deja que una regla llene la lista por ti.",
                 accent = accent,
             )
         } else {
@@ -968,7 +1147,7 @@ private fun PlaylistContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 lazyItems(playlists, key = { it.id }) { playlist ->
-                    val entries = playlist.keys.mapNotNull { byKey[it] }
+                    val entries = onResolve(playlist)
                     NeonPanel(Modifier.fillMaxWidth(), accent = accent) {
                         Column(Modifier.padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1007,7 +1186,15 @@ private fun PlaylistContent(
                                     tint = accent,
                                     onClick = { onPlay(playlist) },
                                 )
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(5.dp))
+                                NeonIconButton(
+                                    Icons.Rounded.Share,
+                                    "Exportar M3U",
+                                    size = 36.dp,
+                                    tint = accent,
+                                    onClick = { onExport(playlist) },
+                                )
+                                Spacer(Modifier.width(5.dp))
                                 NeonIconButton(
                                     Icons.Rounded.Edit,
                                     "Renombrar lista",
@@ -1015,7 +1202,7 @@ private fun PlaylistContent(
                                     tint = accent,
                                     onClick = { onRename(playlist) },
                                 )
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(5.dp))
                                 NeonIconButton(
                                     Icons.Rounded.Delete,
                                     "Borrar lista",
@@ -1023,6 +1210,10 @@ private fun PlaylistContent(
                                     tint = Neon.Danger,
                                     onClick = { onDelete(playlist) },
                                 )
+                            }
+                            if (playlist.rule != SmartRule.NONE) {
+                                Spacer(Modifier.height(8.dp))
+                                CyberBadge(text = playlist.rule.label, accent = Neon.Magenta)
                             }
                             if (entries.isNotEmpty()) {
                                 Spacer(Modifier.height(9.dp))
@@ -1042,6 +1233,48 @@ private fun PlaylistContent(
                                             color = Neon.Dim,
                                             modifier = Modifier.align(Alignment.CenterVertically),
                                         )
+                                    }
+                                }
+                            }
+                            if (playlist.keys.size > 1) {
+                                Spacer(Modifier.height(10.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    playlist.keys.forEachIndexed { index, key ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = "${index + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Neon.Dim,
+                                                modifier = Modifier.width(20.dp),
+                                            )
+                                            Text(
+                                                text = byKey[key]?.title ?: key.substringAfterLast('/'),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Neon.Text,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            NeonIconButton(
+                                                Icons.Rounded.ArrowUpward,
+                                                "Subir pista",
+                                                size = 28.dp,
+                                                tint = if (index > 0) accent else Neon.Dim2,
+                                                onClick = {
+                                                    if (index > 0) onMove(playlist, index, index - 1)
+                                                },
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            NeonIconButton(
+                                                Icons.Rounded.ArrowDownward,
+                                                "Bajar pista",
+                                                size = 28.dp,
+                                                tint = if (index < playlist.keys.lastIndex) accent else Neon.Dim2,
+                                                onClick = {
+                                                    if (index < playlist.keys.lastIndex) onMove(playlist, index, index + 1)
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }

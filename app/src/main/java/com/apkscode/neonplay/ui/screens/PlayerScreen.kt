@@ -2,6 +2,9 @@
 
 package com.apkscode.neonplay.ui.screens
 
+import android.app.PictureInPictureParams
+import android.os.Build
+import android.util.Rational
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
@@ -13,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,12 +38,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -50,6 +59,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -104,6 +114,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.exoplayer.ExoPlayer
 import com.apkscode.neonplay.data.AspectMode
+import com.apkscode.neonplay.data.Bookmark
 import com.apkscode.neonplay.data.MediaEntry
 import com.apkscode.neonplay.playback.EqualizerController
 import com.apkscode.neonplay.playback.PlayerEngine
@@ -138,6 +149,9 @@ fun PlayerScreen(vm: AppViewModel) {
     val accent = LocalCyber.current.accent
     val context = LocalContext.current
     val favorites by vm.store.favorites.collectAsState()
+    val bookmarks by vm.store.bookmarks.collectAsState()
+    val hudEnabled by vm.hud.collectAsState()
+    val gesturesEnabled by vm.gestures.collectAsState()
 
     var showSpeed by remember { mutableStateOf(false) }
     var showAspect by remember { mutableStateOf(false) }
@@ -147,6 +161,7 @@ fun PlayerScreen(vm: AppViewModel) {
     var saveQueueName by remember { mutableStateOf<String?>(null) }
     var showEq by remember { mutableStateOf(false) }
     var showOptions by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
 
     val eqController = remember { EqualizerController() }
     DisposableEffect(engine.audioSessionId, entry?.isVideo) {
@@ -188,6 +203,26 @@ fun PlayerScreen(vm: AppViewModel) {
             onQueue = { showQueue = true },
             onOptions = { showOptions = true },
             onBack = { vm.navigateBack() },
+            hudEnabled = hudEnabled,
+            gesturesEnabled = gesturesEnabled,
+            onBookmarks = { showBookmarks = true },
+            onPip = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try {
+                        context.findActivity()?.enterPictureInPictureMode(
+                            PictureInPictureParams.Builder()
+                                .setAspectRatio(
+                                    Rational(
+                                        engine.videoWidth.coerceAtLeast(1),
+                                        engine.videoHeight.coerceAtLeast(1),
+                                    ),
+                                )
+                                .build(),
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+            },
         )
     } else {
         AudioContent(
@@ -203,6 +238,7 @@ fun PlayerScreen(vm: AppViewModel) {
             onEqualizer = { showEq = true },
             onOptions = { showOptions = true },
             onBack = { vm.navigateBack() },
+            onBookmarks = { showBookmarks = true },
         )
     }
 
@@ -249,6 +285,7 @@ fun PlayerScreen(vm: AppViewModel) {
                 showQueue = false
             },
             onRemove = { PlayerEngine.removeQueueIndex(it) },
+            onMove = { from, to -> PlayerEngine.moveQueueIndex(from, to) },
             onSave = {
                 showQueue = false
                 saveQueueName = ""
@@ -323,6 +360,10 @@ fun PlayerScreen(vm: AppViewModel) {
                     showOptions = false
                     showQueue = true
                 }
+                OptionRow(Icons.Rounded.Bookmark, "Marcadores") {
+                    showOptions = false
+                    showBookmarks = true
+                }
                 if (!entry.isVideo) {
                     OptionRow(Icons.Rounded.GraphicEq, "Ecualizador") {
                         showOptions = false
@@ -335,6 +376,21 @@ fun PlayerScreen(vm: AppViewModel) {
                 }
             }
         }
+    }
+    if (showBookmarks) {
+        BookmarksDialog(
+            key = entry.key,
+            positionMs = engine.positionMs,
+            bookmarks = bookmarks,
+            accent = accent,
+            onSeek = {
+                PlayerEngine.seekTo(it)
+                showBookmarks = false
+            },
+            onAdd = { label -> vm.store.addBookmark(entry.key, engine.positionMs, label) },
+            onRemove = { vm.store.removeBookmark(it) },
+            onDismiss = { showBookmarks = false },
+        )
     }
 
     engine.error?.let { error ->
@@ -370,6 +426,10 @@ private fun VideoContent(
     onQueue: () -> Unit,
     onOptions: () -> Unit,
     onBack: () -> Unit,
+    hudEnabled: Boolean,
+    gesturesEnabled: Boolean,
+    onBookmarks: () -> Unit,
+    onPip: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -386,6 +446,7 @@ private fun VideoContent(
     }
 
     fun flashHud(text: String) {
+        if (!hudEnabled) return
         hud = text
         hudNonce++
     }
@@ -418,20 +479,22 @@ private fun VideoContent(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(locked) {
+            .pointerInput(locked, gesturesEnabled) {
                 if (locked) return@pointerInput
                 detectTapGestures(
                     onTap = { controlsVisible = !controlsVisible },
-                    onDoubleTap = { offset ->
-                        val forward = offset.x > size.width / 2f
-                        PlayerEngine.seekBy(if (forward) 10_000L else -10_000L)
-                        flashHud(if (forward) "▶▶ +10s" else "◀◀ -10s")
-                        controlsVisible = true
-                    },
+                    onDoubleTap = if (gesturesEnabled) {
+                        { offset ->
+                            val forward = offset.x > size.width / 2f
+                            PlayerEngine.seekBy(if (forward) 10_000L else -10_000L)
+                            flashHud(if (forward) "▶▶ +10s" else "◀◀ -10s")
+                            controlsVisible = true
+                        }
+                    } else null,
                 )
             }
-            .pointerInput(locked) {
-                if (locked) return@pointerInput
+            .pointerInput(locked, gesturesEnabled) {
+                if (locked || !gesturesEnabled) return@pointerInput
                 var mode = 0
                 var totalX = 0f
                 var totalY = 0f
@@ -650,6 +713,22 @@ private fun VideoContent(
                     onClick = { ShareUtils.share(context, entry) },
                 )
                 Spacer(Modifier.width(4.dp))
+                NeonIconButton(
+                    Icons.Rounded.Bookmark,
+                    "Marcadores",
+                    size = 38.dp,
+                    tint = accent,
+                    onClick = onBookmarks,
+                )
+                Spacer(Modifier.width(4.dp))
+                NeonIconButton(
+                    Icons.Rounded.PictureInPicture,
+                    "Imagen en imagen",
+                    size = 38.dp,
+                    tint = accent,
+                    onClick = onPip,
+                )
+                Spacer(Modifier.width(4.dp))
                 NeonIconButton(Icons.Rounded.MoreVert, "Más", size = 38.dp, tint = accent, onClick = onOptions)
             }
         }
@@ -764,10 +843,10 @@ private fun VideoContent(
                     },
                 )
             }
-            if (hud != null) {
+            if (hudEnabled && hud != null) {
                 HudText(hud.orEmpty(), accent, Modifier.align(Alignment.Center))
             }
-        } else if (hud != null) {
+        } else if (hudEnabled && hud != null) {
             HudText(hud.orEmpty(), accent, Modifier.align(Alignment.Center))
         }
 
@@ -884,6 +963,7 @@ private fun AudioContent(
     onEqualizer: () -> Unit,
     onOptions: () -> Unit,
     onBack: () -> Unit,
+    onBookmarks: () -> Unit,
 ) {
     val accent2 = LocalCyber.current.accent2
     val context = LocalContext.current
@@ -928,56 +1008,38 @@ private fun AudioContent(
 
         Spacer(Modifier.weight(0.5f))
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.82f)
-                .widthIn(max = 330.dp)
-                .aspectRatio(1f),
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(14.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.radialGradient(
-                            listOf(accent.copy(alpha = 0.30f), Color.Transparent),
-                        ),
-                    ),
-            )
-            NeonPanel(
-                modifier = Modifier.fillMaxSize(),
-                accent = accent,
-                corner = 22.dp,
-            ) {
-                MediaThumb(
-                    entry = entry,
-                    modifier = Modifier.fillMaxSize(),
-                    accent = accent,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                )
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.35f)),
-                            ),
-                        ),
-                )
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CyberBadge(if (entry.displayName.endsWith(".mp3", true)) "MP3" else "AUDIO", accent = accent)
-                    if (entry.album.isNotBlank()) {
-                        Spacer(Modifier.width(6.dp))
-                        CyberBadge(entry.album, accent = accent2)
-                    }
+            if (engine.lyrics.isNotEmpty()) {
+                val artSize = (maxWidth * 0.46f).coerceAtMost(220.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AlbumArt(
+                        entry = entry,
+                        accent = accent,
+                        accent2 = accent2,
+                        modifier = Modifier.size(artSize),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    LyricsPanel(
+                        lyrics = engine.lyrics,
+                        times = engine.lyricTimes,
+                        currentIndex = engine.lyricIndex,
+                        accent = accent,
+                        modifier = Modifier.size(artSize),
+                    )
                 }
+            } else {
+                AlbumArt(
+                    entry = entry,
+                    accent = accent,
+                    accent2 = accent2,
+                    modifier = Modifier
+                        .fillMaxWidth(0.82f)
+                        .widthIn(max = 330.dp)
+                        .aspectRatio(1f),
+                )
             }
         }
 
@@ -1068,11 +1130,123 @@ private fun AudioContent(
                 onClick = onSleep,
             )
             CyberChip("COLA ${PlayerEngine.queue.size}", false, accent = accent, leading = Icons.Rounded.QueueMusic, onClick = onQueue)
+            CyberChip("MARCADORES", false, accent = accent, leading = Icons.Rounded.Bookmark, onClick = onBookmarks)
             CyberChip("COMPARTIR", false, accent = accent, leading = Icons.Rounded.Share) {
                 ShareUtils.share(context, entry)
             }
         }
         Spacer(Modifier.weight(0.5f))
+        }
+    }
+}
+
+@Composable
+private fun AlbumArt(entry: MediaEntry, accent: Color, accent2: Color, modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(14.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.radialGradient(
+                        listOf(accent.copy(alpha = 0.30f), Color.Transparent),
+                    ),
+                ),
+        )
+        NeonPanel(
+            modifier = Modifier.fillMaxSize(),
+            accent = accent,
+            corner = 22.dp,
+        ) {
+            MediaThumb(
+                entry = entry,
+                modifier = Modifier.fillMaxSize(),
+                accent = accent,
+                contentScale = ContentScale.Crop,
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.35f)),
+                        ),
+                    ),
+            )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CyberBadge(if (entry.displayName.endsWith(".mp3", true)) "MP3" else "AUDIO", accent = accent)
+                if (entry.album.isNotBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    CyberBadge(entry.album, accent = accent2)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricsPanel(
+    lyrics: List<String>,
+    times: List<Long>,
+    currentIndex: Int,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(currentIndex, lyrics.size) {
+        if (currentIndex in lyrics.indices) listState.animateScrollToItem(currentIndex)
+    }
+    NeonPanel(modifier = modifier, accent = accent, corner = 18.dp) {
+        Column(Modifier.fillMaxSize().padding(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CyberBadge("LETRAS", accent = accent)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${(currentIndex + 1).coerceAtLeast(0)}/${lyrics.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Neon.Dim,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(lyrics.size) { index ->
+                    val active = index == currentIndex
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) accent.copy(alpha = 0.14f) else Color.Transparent)
+                            .clickable { times.getOrNull(index)?.let { PlayerEngine.seekTo(it) } }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(3.dp)
+                                .clip(CircleShape)
+                                .background(if (active) accent else Neon.Dim2),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            lyrics[index],
+                            style = if (active) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                            color = if (active) accent else Neon.Dim,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1238,6 +1412,7 @@ private fun QueueDialog(
     accent: Color,
     onSelect: (Int) -> Unit,
     onRemove: (Int) -> Unit,
+    onMove: (Int, Int) -> Unit,
     onSave: () -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
@@ -1264,6 +1439,28 @@ private fun QueueDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (selected) accent.copy(alpha = 0.12f) else Color.Transparent)
+                            .pointerInput(index, queue.size) {
+                                if (queue.size < 2) return@pointerInput
+                                var totalY = 0f
+                                val rowHeight = size.height.toFloat()
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { totalY = 0f },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        totalY += amount.y
+                                        if (rowHeight > 0f && abs(totalY) > rowHeight / 2f) {
+                                            val target = (index + if (totalY > 0f) 1 else -1)
+                                                .coerceIn(0, queue.lastIndex)
+                                            if (target != index) {
+                                                onMove(index, target)
+                                                totalY = 0f
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = { totalY = 0f },
+                                    onDragCancel = { totalY = 0f },
+                                )
+                            }
                             .clickable { onSelect(index) }
                             .padding(vertical = 7.dp, horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1292,8 +1489,23 @@ private fun QueueDialog(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Spacer(Modifier.width(4.dp))
+                        NeonIconButton(
+                            Icons.Rounded.ArrowUpward,
+                            "Subir en la cola",
+                            size = 24.dp,
+                            tint = if (index > 0) accent else Neon.Dim2,
+                            onClick = { if (index > 0) onMove(index, index - 1) },
+                        )
+                        NeonIconButton(
+                            Icons.Rounded.ArrowDownward,
+                            "Bajar en la cola",
+                            size = 24.dp,
+                            tint = if (index < queue.lastIndex) accent else Neon.Dim2,
+                            onClick = { if (index < queue.lastIndex) onMove(index, index + 1) },
+                        )
                         if (!selected) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(4.dp))
                             NeonIconButton(
                                 Icons.Rounded.Delete,
                                 "Quitar de la cola",
@@ -1389,6 +1601,110 @@ private fun EqualizerDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BookmarksDialog(
+    key: String,
+    positionMs: Long,
+    bookmarks: List<Bookmark>,
+    accent: Color,
+    onSeek: (Long) -> Unit,
+    onAdd: (String) -> Unit,
+    onRemove: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var label by remember { mutableStateOf("") }
+    val visible = bookmarks.filter { it.key == key }
+    CyberDialog("marcadores", onDismiss = onDismiss, accent = accent) {
+        Column {
+            Text(
+                "Posición actual: ${positionMs.asClock()}",
+                style = MaterialTheme.typography.labelMedium,
+                color = accent,
+            )
+            Spacer(Modifier.height(10.dp))
+            if (visible.isEmpty()) {
+                Text(
+                    "Todavía no hay marcadores para esta pista.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Neon.Dim,
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(visible, key = { it.createdAt }) { bookmark ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Neon.Surface2.copy(alpha = 0.55f))
+                                .clickable { onSeek(bookmark.positionMs) }
+                                .padding(horizontal = 9.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Bookmark,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(9.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    bookmark.label.ifBlank { "Marcador" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Neon.Text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    bookmark.positionMs.asClock(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent,
+                                )
+                            }
+                            NeonIconButton(
+                                Icons.Rounded.Delete,
+                                "Borrar marcador",
+                                size = 28.dp,
+                                tint = Neon.Danger,
+                                onClick = { onRemove(bookmark.createdAt) },
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = label,
+                onValueChange = { label = it },
+                singleLine = true,
+                placeholder = { Text("ETIQUETA DEL MARCADOR", style = MaterialTheme.typography.labelMedium) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = Neon.Dim2.copy(alpha = 0.5f),
+                    cursorColor = accent,
+                    focusedTextColor = Neon.Text,
+                    unfocusedTextColor = Neon.Text,
+                ),
+                shape = RoundedCornerShape(10.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            NeonButton(
+                text = "Guardar marcador",
+                icon = Icons.Rounded.BookmarkAdd,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    onAdd(label.ifBlank { "Marcador ${visible.size + 1}" })
+                    label = ""
+                },
+            )
         }
     }
 }

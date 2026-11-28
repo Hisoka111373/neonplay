@@ -14,10 +14,13 @@ import com.apkscode.neonplay.data.LibraryStore
 import com.apkscode.neonplay.data.LibraryTab
 import com.apkscode.neonplay.data.MediaEntry
 import com.apkscode.neonplay.data.MediaRepository
+import com.apkscode.neonplay.data.Playlist
+import com.apkscode.neonplay.data.SmartRule
 import com.apkscode.neonplay.data.SortMode
 import com.apkscode.neonplay.playback.PlayerEngine
 import com.apkscode.neonplay.ui.theme.CyberPalette
 import com.apkscode.neonplay.ui.theme.Neon
+import com.apkscode.neonplay.util.M3U
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,6 +74,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var showGrid by mutableStateOf(prefs.getBoolean(KEY_GRID, true))
         private set
 
+    private val _hud = MutableStateFlow(prefs.getBoolean(KEY_HUD, true))
+    val hud: StateFlow<Boolean> = _hud.asStateFlow()
+
+    private val _gestures = MutableStateFlow(prefs.getBoolean(KEY_GESTURES, true))
+    val gestures: StateFlow<Boolean> = _gestures.asStateFlow()
+
+    private val _glow = MutableStateFlow(prefs.getBoolean(KEY_GLOW, true))
+    val glow: StateFlow<Boolean> = _glow.asStateFlow()
+
     private val accentValues = listOf(
         Triple("CIAN", Neon.Cyan, Neon.Magenta),
         Triple("MAGENTA", Neon.Magenta, Neon.Cyan),
@@ -82,7 +94,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val palette: CyberPalette
         get() = accentValues[accentIndex.coerceIn(accentValues.indices)].let { (_, a, b) ->
-            CyberPalette(accent = a, accent2 = b, scanlines = scanlines, grid = showGrid)
+            CyberPalette(
+                accent = a,
+                accent2 = b,
+                scanlines = scanlines,
+                grid = showGrid,
+                hud = _hud.value,
+                glow = _glow.value,
+            )
         }
 
     val accentNames: List<String> get() = accentValues.map { it.first }
@@ -100,6 +119,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun updateGrid(enabled: Boolean) {
         showGrid = enabled
         prefs.edit().putBoolean(KEY_GRID, enabled).apply()
+    }
+
+    fun updateHud(enabled: Boolean) {
+        _hud.value = enabled
+        prefs.edit().putBoolean(KEY_HUD, enabled).apply()
+    }
+
+    fun updateGestures(enabled: Boolean) {
+        _gestures.value = enabled
+        prefs.edit().putBoolean(KEY_GESTURES, enabled).apply()
+    }
+
+    fun updateGlow(enabled: Boolean) {
+        _glow.value = enabled
+        prefs.edit().putBoolean(KEY_GLOW, enabled).apply()
     }
 
     fun refresh() {
@@ -160,7 +194,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun play(entries: List<MediaEntry>, index: Int) {
         if (entries.isEmpty()) return
-        PlayerEngine.play(getApplication(), entries, index)
+        val safeIndex = index.coerceIn(entries.indices)
+        store.registerPlay(listOf(entries[safeIndex].key))
+        PlayerEngine.play(getApplication(), entries, safeIndex)
         screen = Screen.Player
     }
 
@@ -170,6 +206,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playPlaylist(entries: List<MediaEntry>, shuffle: Boolean = false) {
         if (entries.isEmpty()) return
+        store.registerPlay(listOf(entries.first().key))
         PlayerEngine.play(getApplication(), entries, 0)
         if (shuffle) PlayerEngine.toggleShuffle()
         screen = Screen.Player
@@ -224,9 +261,41 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ?: _audio.value.firstOrNull { it.key == key }
     }
 
+    fun resolvePlaylist(playlist: Playlist): List<MediaEntry> = when (playlist.rule) {
+        SmartRule.NONE -> findEntries(playlist.keys)
+        SmartRule.RECENT -> allMedia().sortedByDescending { it.dateAdded }.take(50)
+        SmartRule.MOST_PLAYED -> allMedia().sortedByDescending {
+            store.stats.value[it.key]?.count ?: 0
+        }.take(50)
+        SmartRule.FAVORITES -> allMedia().filter { it.key in store.favorites.value }
+        SmartRule.VIDEOS -> _videos.value
+        SmartRule.MUSIC -> _audio.value
+    }
+
+    fun exportM3U(playlist: Playlist): String = M3U.export(resolvePlaylist(playlist))
+
+    fun importM3U(raw: String): Int {
+        val parsed = M3U.parse(raw)
+        if (parsed.isEmpty()) return 0
+        val media = allMedia()
+        val byPath = media.associateBy { "${it.relativePath.trimEnd('/')}/${it.displayName}".lowercase() }
+        val byName = media.associateBy { it.displayName.lowercase() }
+        val keys = parsed.mapNotNull { item ->
+            val location = item.location.lowercase()
+            byPath[location] ?: byName[location.substringAfterLast('/')]
+        }.map { it.key }.distinct()
+        if (keys.isEmpty()) return 0
+        val playlist = store.createPlaylist("M3U ${parsed.size}")
+        store.addToPlaylist(playlist.id, keys)
+        return keys.size
+    }
+
     private companion object {
         const val KEY_ACCENT = "accent"
         const val KEY_SCANLINES = "scanlines"
         const val KEY_GRID = "grid"
+        const val KEY_HUD = "hud"
+        const val KEY_GESTURES = "gestures"
+        const val KEY_GLOW = "glow"
     }
 }

@@ -13,6 +13,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 import com.apkscode.neonplay.data.MediaEntry
 import com.apkscode.neonplay.data.MediaRepository
+import com.apkscode.neonplay.util.LrcParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,6 +51,9 @@ data class PlayerUiState(
     val hasNext: Boolean = false,
     val sleepTimerEndMs: Long? = null,
     val sleepTimerRemainingMs: Long = 0L,
+    val lyrics: List<String> = emptyList(),
+    val lyricTimes: List<Long> = emptyList(),
+    val lyricIndex: Int = -1,
 )
 
 object PlayerEngine {
@@ -58,6 +62,7 @@ object PlayerEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var ticker: Job? = null
     private var sleepJob: Job? = null
+    private var lyricJob: Job? = null
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -94,6 +99,29 @@ object PlayerEngine {
         return queue.firstOrNull { it.key == key }
     }
 
+    private fun loadLyrics(context: Context, entry: MediaEntry) {
+        lyricJob?.cancel()
+        _state.update { it.copy(lyrics = emptyList(), lyricTimes = emptyList(), lyricIndex = -1) }
+        if (entry.isVideo) return
+        lyricJob = scope.launch {
+            val found = withContext(Dispatchers.IO) {
+                MediaRepository.findLyrics(context, entry)
+            } ?: return@launch
+            val raw = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(found.first)?.bufferedReader()?.use { it.readText() }
+            } ?: return@launch
+            val parsed = LrcParser.parse(raw)
+            if (_state.value.mediaKey == entry.key) {
+                _state.update {
+                    it.copy(
+                        lyrics = parsed.map { line -> line.text },
+                        lyricTimes = parsed.map { line -> line.timeMs },
+                    )
+                }
+            }
+        }
+    }
+
     fun play(context: Context, items: List<MediaEntry>, startIndex: Int = 0) {
         if (items.isEmpty()) return
         init(context)
@@ -114,6 +142,7 @@ object PlayerEngine {
                 videoHeight = if (current.isVideo) current.height else 0,
             )
         }
+        loadLyrics(context, current)
         scope.launch {
             val mediaItems = buildMediaItems(context, items)
             player.setMediaItems(mediaItems, currentIndex, 0L)
@@ -214,6 +243,26 @@ object PlayerEngine {
         }
     }
 
+    fun moveQueueIndex(from: Int, to: Int) {
+        if (!::player.isInitialized) return
+        if (from !in 0 until player.mediaItemCount || to !in 0 until player.mediaItemCount) return
+        if (from == to) return
+        player.moveMediaItem(from, to)
+        val mutable = queue.toMutableList()
+        if (from in mutable.indices && to in mutable.indices) {
+            val item = mutable.removeAt(from)
+            mutable.add(to, item)
+            queue = mutable
+        }
+        currentIndex = player.currentMediaItemIndex
+        _state.update {
+            it.copy(
+                hasPrevious = player.hasPreviousMediaItem(),
+                hasNext = player.hasNextMediaItem(),
+            )
+        }
+    }
+
     fun clearUpcoming() {
         if (!::player.isInitialized) return
         for (index in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1) {
@@ -271,6 +320,7 @@ object PlayerEngine {
 
     fun release() {
         sleepJob?.cancel()
+        lyricJob?.cancel()
         ticker?.cancel()
         if (::player.isInitialized) player.release()
     }
@@ -290,14 +340,21 @@ object PlayerEngine {
         if (!::player.isInitialized) return
         val duration = player.duration.takeIf { it > 0 } ?: 0L
         val sleepEnd = _state.value.sleepTimerEndMs
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val times = _state.value.lyricTimes
+        var lyricIndex = -1
+        for (i in times.indices) {
+            if (times[i] <= position) lyricIndex = i else break
+        }
         _state.update {
             it.copy(
-                positionMs = player.currentPosition.coerceAtLeast(0L),
+                positionMs = position,
                 durationMs = duration,
                 bufferedMs = player.bufferedPosition.coerceAtLeast(0L),
                 sleepTimerRemainingMs = sleepEnd?.let { end ->
                     (end - System.currentTimeMillis()).coerceAtLeast(0L)
                 } ?: 0L,
+                lyricIndex = lyricIndex,
             )
         }
     }
@@ -392,6 +449,12 @@ object PlayerEngine {
                     hasNext = player.hasNextMediaItem(),
                     error = null,
                 )
+            }
+            val context = appContext
+            if (entry != null && context != null) {
+                loadLyrics(context, entry)
+            } else {
+                _state.update { it.copy(lyrics = emptyList(), lyricTimes = emptyList(), lyricIndex = -1) }
             }
             updatePosition()
             syncService()

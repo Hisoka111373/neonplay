@@ -37,7 +37,31 @@ data class Playlist(
     val name: String,
     val keys: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
+    val rule: SmartRule = SmartRule.NONE,
 )
+
+@Immutable
+data class PlayStat(
+    val count: Int = 0,
+    val lastPlayed: Long = 0L,
+)
+
+@Immutable
+data class Bookmark(
+    val key: String,
+    val positionMs: Long,
+    val label: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+enum class SmartRule(val label: String) {
+    NONE("NORMAL"),
+    RECENT("RECIENTES"),
+    MOST_PLAYED("MÁS REPRODUCIDOS"),
+    FAVORITES("FAVORITOS"),
+    VIDEOS("VIDEOS"),
+    MUSIC("MÚSICA"),
+}
 
 enum class LibraryTab { VIDEOS, MUSIC, FAVORITES, LISTS, TRASH }
 
@@ -46,6 +70,7 @@ enum class SortMode(val label: String) {
     NAME("NOMBRE"),
     DURATION("DURACIÓN"),
     SIZE("TAMAÑO"),
+    PLAYED("REPRODUCIDOS"),
 }
 
 enum class AspectMode(val label: String) {
