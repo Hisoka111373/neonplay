@@ -16,6 +16,8 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
+import androidx.media3.effect.Crop
+import androidx.media3.effect.GaussianBlur
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbAdjustment
@@ -62,6 +64,33 @@ enum class CyberFilter(val label: String) {
     FRIO("FRÍO"),
     CALIDO("CÁLIDO"),
     SEPIA("SEPIA"),
+    DESENFOQUE("DESENFOQUE"),
+    VIVO("VIVO"),
+}
+
+enum class CropPreset(val label: String) {
+    ORIGINAL("ORIGINAL"),
+    SQUARE("1:1"),
+    PORTRAIT_9_16("9:16"),
+    PORTRAIT_4_5("4:5"),
+    WIDE_16_9("16:9"),
+}
+
+private fun cropRect(preset: CropPreset, aspect: Float): FloatArray {
+    if (preset == CropPreset.ORIGINAL) return floatArrayOf(0f, 0f, 1f, 1f)
+    val ratio = when (preset) {
+        CropPreset.SQUARE -> 1f
+        CropPreset.PORTRAIT_9_16 -> 9f / 16f
+        CropPreset.PORTRAIT_4_5 -> 4f / 5f
+        CropPreset.WIDE_16_9 -> 16f / 9f
+        else -> 1f
+    }
+    val safeAspect = aspect.coerceAtLeast(0.01f)
+    val width = fx(minOf(1f, ratio / safeAspect), 0.01f, 1f)
+    val height = fx(minOf(1f, safeAspect / ratio), 0.01f, 1f)
+    val left = (1f - width) / 2f
+    val top = (1f - height) / 2f
+    return floatArrayOf(left, top, left + width, top + height)
 }
 
 data class ClipEdit(
@@ -73,6 +102,8 @@ data class ClipEdit(
     val rotation: Int = 0,
     val flipH: Boolean = false,
     val flipV: Boolean = false,
+    val crop: CropPreset = CropPreset.ORIGINAL,
+    val flattenSlowMo: Boolean = false,
     val filter: CyberFilter = CyberFilter.NONE,
     val muted: Boolean = false,
 ) {
@@ -84,13 +115,22 @@ data class ClipEdit(
 
 object VideoEditor {
 
-    fun buildEffects(edit: ClipEdit, forExport: Boolean, normalize: Boolean = false): Effects {
+    fun buildEffects(
+        edit: ClipEdit,
+        forExport: Boolean,
+        normalize: Boolean = false,
+        exportHeight: Int = 720,
+    ): Effects {
         val videoEffects = ArrayList<Effect>()
         val audioEffects = ArrayList<AudioProcessor>()
 
         if (forExport && edit.speed != 1f) {
             videoEffects += SpeedChangeEffect(edit.speed)
             audioEffects += SonicAudioProcessor().apply { setSpeed(edit.speed) }
+        }
+        if (edit.crop != CropPreset.ORIGINAL) {
+            val rect = cropRect(edit.crop, edit.entry.aspect)
+            videoEffects += Crop(rect[0], rect[1], rect[2], rect[3])
         }
         if (edit.rotation != 0 || edit.flipH || edit.flipV) {
             videoEffects += ScaleAndRotateTransformation.Builder()
@@ -103,7 +143,7 @@ object VideoEditor {
         }
         videoEffects += filterEffects(edit.filter)
         if (normalize) {
-            videoEffects += Presentation.createForHeight(720)
+            videoEffects += Presentation.createForHeight(fx(exportHeight.toFloat(), 240f, 2160f).toInt())
         }
         return Effects(audioEffects, videoEffects)
     }
@@ -213,6 +253,23 @@ object VideoEditor {
                 .build(),
             Brightness(fx(0.05f, -1f, 1f)),
         )
+        CyberFilter.DESENFOQUE -> listOf(
+            GaussianBlur(fx(3.5f, 0f, 24f)),
+            HslAdjustment.Builder().adjustSaturation(fx(-6f, -100f, 100f)).build(),
+        )
+        CyberFilter.VIVO -> listOf(
+            RgbAdjustment.Builder()
+                .setRedScale(fx(1.18f, 0f, 2f))
+                .setGreenScale(fx(0.92f, 0f, 2f))
+                .setBlueScale(fx(1.10f, 0f, 2f))
+                .build(),
+            HslAdjustment.Builder()
+                .adjustHue(fx(-6f, -180f, 180f))
+                .adjustSaturation(fx(34f, -100f, 100f))
+                .adjustLightness(fx(6f, -100f, 100f))
+                .build(),
+            Contrast(fx(1.22f, -1f, 1f)),
+        )
     }
 
     fun previewEffects(edit: ClipEdit): List<Effect> =
@@ -232,6 +289,7 @@ class ExportController(private val context: Context) {
     fun export(
         clips: List<ClipEdit>,
         extractAudio: Boolean,
+        exportHeight: Int = 720,
         onProgress: (Int) -> Unit,
         onDone: (Uri) -> Unit,
         onError: (String) -> Unit,
@@ -243,7 +301,7 @@ class ExportController(private val context: Context) {
         exportDir.listFiles()?.forEach { it.delete() }
         val extension = if (extractAudio) "m4a" else "mp4"
         val output = File(exportDir, "rendering_${System.currentTimeMillis()}.$extension")
-        val normalize = clips.size > 1 && !extractAudio
+        val normalize = !extractAudio
 
         val mediaItems = clips.map { clip ->
             val clipStart = clip.trimStartMs.coerceAtLeast(0L)
@@ -268,10 +326,16 @@ class ExportController(private val context: Context) {
                 }
                 Effects(audio, emptyList())
             } else {
-                VideoEditor.buildEffects(clip, forExport = true, normalize = normalize)
+                VideoEditor.buildEffects(
+                    clip,
+                    forExport = true,
+                    normalize = normalize,
+                    exportHeight = exportHeight,
+                )
             }
             EditedMediaItem.Builder(mediaItem)
                 .setEffects(effects)
+                .setFlattenForSlowMotion(clip.flattenSlowMo)
                 .setRemoveAudio(extractAudio || clip.muted)
                 .setRemoveVideo(extractAudio)
                 .build()

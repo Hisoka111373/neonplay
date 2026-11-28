@@ -36,6 +36,8 @@ object MediaRepository {
             MediaStore.Video.Media.MIME_TYPE,
             MediaStore.Video.Media.WIDTH,
             MediaStore.Video.Media.HEIGHT,
+            MediaStore.Video.Media.BUCKET_ID,
+            MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
         )
         if (Build.VERSION.SDK_INT >= 29) {
             projection += MediaStore.Video.Media.RELATIVE_PATH
@@ -58,12 +60,20 @@ object MediaRepository {
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
                 val wCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
                 val hCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
+                val bucketIdCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_ID)
+                val bucketNameCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
                 val pathCol = if (Build.VERSION.SDK_INT >= 29) {
                     cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
                 } else -1
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val name = cursor.getString(nameCol) ?: "video_$id"
+                    val relativePath = if (pathCol >= 0) cursor.getString(pathCol) ?: "" else ""
+                    val folderName = if (bucketNameCol >= 0) cursor.getString(bucketNameCol).orEmpty() else ""
+                    val folderDisplayName = folderName.ifBlank {
+                        relativePath.trimEnd('/').substringAfterLast('/').ifBlank { "VIDEOS" }
+                    }
+                    val folderId = if (bucketIdCol >= 0) cursor.getString(bucketIdCol).orEmpty() else ""
                     result += MediaEntry(
                         id = id,
                         uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id),
@@ -78,8 +88,10 @@ object MediaRepository {
                         isVideo = true,
                         width = cursor.getInt(wCol),
                         height = cursor.getInt(hCol),
-                        relativePath = if (pathCol >= 0) cursor.getString(pathCol) ?: "" else "",
+                        relativePath = relativePath,
                         displayName = name,
+                        bucketId = folderId.ifBlank { folderDisplayName },
+                        bucketDisplayName = folderDisplayName,
                     )
                 }
             }

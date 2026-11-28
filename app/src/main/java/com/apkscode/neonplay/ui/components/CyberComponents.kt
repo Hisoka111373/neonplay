@@ -168,6 +168,7 @@ fun CyberBackdrop(
     val palette = LocalCyber.current
     val accent = palette.accent
     val accent2 = palette.accent2
+    val colors = Neon
     val transition = rememberInfiniteTransition(label = "backdrop")
     val scan by transition.animateFloat(
         initialValue = 0f,
@@ -184,7 +185,7 @@ fun CyberBackdrop(
     androidx.compose.foundation.Canvas(modifier.fillMaxSize()) {
         drawRect(
             Brush.verticalGradient(
-                listOf(Neon.BgDeep, Neon.Bg, Color(0xFF060B18), Neon.BgDeep),
+                listOf(colors.BgDeep, colors.Bg, colors.Surface, colors.BgDeep),
             ),
         )
         if (showGlow) {
@@ -244,7 +245,7 @@ fun CyberBackdrop(
             var y = 0f
             while (y < size.height) {
                 drawLine(
-                    color = Color.Black.copy(alpha = 0.20f),
+                    color = colors.Dim2.copy(alpha = 0.16f),
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
                     strokeWidth = 1f,
@@ -282,7 +283,7 @@ fun GlitchText(
     text: String,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.displayLarge,
-    color: Color = Color.White,
+    color: Color = Neon.Text,
 ) {
     val palette = LocalCyber.current
     Box(modifier) {
@@ -525,6 +526,7 @@ fun NeonSeekBar(
     enabled: Boolean = true,
     onSeek: (Long) -> Unit,
 ) {
+    val colors = Neon
     val duration = max(durationMs, 1L)
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
@@ -566,7 +568,7 @@ fun NeonSeekBar(
             val trackRight = size.width - 6f
             val trackWidth = trackRight - trackLeft
             drawLine(
-                color = Neon.Surface3,
+                color = colors.Surface3,
                 start = Offset(trackLeft, centerY),
                 end = Offset(trackRight, centerY),
                 strokeWidth = 6f,
@@ -574,7 +576,7 @@ fun NeonSeekBar(
             )
             if (bufferedFraction > 0f) {
                 drawLine(
-                    color = Neon.Dim2.copy(alpha = 0.85f),
+                    color = colors.Dim2.copy(alpha = 0.85f),
                     start = Offset(trackLeft, centerY),
                     end = Offset(trackLeft + trackWidth * bufferedFraction, centerY),
                     strokeWidth = 6f,
@@ -591,7 +593,7 @@ fun NeonSeekBar(
             )
             drawCircle(accent.copy(alpha = 0.18f), radius = 15f, center = Offset(x, centerY))
             drawCircle(accent.copy(alpha = 0.28f), radius = 10f, center = Offset(x, centerY))
-            drawCircle(Color.White, radius = 5.5f, center = Offset(x, centerY))
+            drawCircle(colors.Text, radius = 5.5f, center = Offset(x, centerY))
             drawCircle(accent2, radius = 2.5f, center = Offset(x, centerY))
         }
     }
@@ -936,7 +938,7 @@ fun CyberBadge(
         color = accent,
         modifier = modifier
             .clip(RoundedCornerShape(5.dp))
-            .background(Color.Black.copy(alpha = 0.65f))
+            .background(Neon.Surface2.copy(alpha = 0.85f))
             .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
             .padding(horizontal = 6.dp, vertical = 3.dp),
     )

@@ -19,6 +19,8 @@ data class MediaEntry(
     val height: Int = 0,
     val relativePath: String = "",
     val displayName: String = "",
+    val bucketId: String = "",
+    val bucketDisplayName: String = "",
 ) {
     val key: String get() = uri.toString()
     val aspect: Float
@@ -61,6 +63,17 @@ enum class SmartRule(val label: String) {
     FAVORITES("FAVORITOS"),
     VIDEOS("VIDEOS"),
     MUSIC("MÚSICA"),
+}
+
+@Immutable
+data class VideoFolder(
+    val id: String,
+    val name: String,
+    val entries: List<MediaEntry>,
+) {
+    val count: Int get() = entries.size
+    val durationMs: Long get() = entries.sumOf { it.durationMs }
+    val cover: MediaEntry? get() = entries.firstOrNull()
 }
 
 enum class LibraryTab { VIDEOS, MUSIC, FAVORITES, LISTS, TRASH }

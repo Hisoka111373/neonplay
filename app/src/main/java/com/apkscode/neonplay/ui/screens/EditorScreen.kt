@@ -53,10 +53,12 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.Rotate90DegreesCcw
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
@@ -77,6 +79,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -91,6 +94,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.apkscode.neonplay.data.MediaEntry
 import com.apkscode.neonplay.editor.ClipEdit
+import com.apkscode.neonplay.editor.CropPreset
 import com.apkscode.neonplay.editor.CyberFilter
 import com.apkscode.neonplay.editor.ExportController
 import com.apkscode.neonplay.editor.VideoEditor
@@ -108,6 +112,7 @@ import com.apkscode.neonplay.ui.components.NeonPanel
 import com.apkscode.neonplay.ui.components.SectionLabel
 import com.apkscode.neonplay.ui.theme.LocalCyber
 import com.apkscode.neonplay.ui.theme.Neon
+import com.apkscode.neonplay.util.ShareUtils
 import com.apkscode.neonplay.util.asClock
 import com.apkscode.neonplay.util.asSpeed
 import java.util.UUID
@@ -122,9 +127,12 @@ fun EditorScreen(vm: AppViewModel) {
     val context = LocalContext.current
 
     val clips = remember { mutableStateListOf<ClipEdit>() }
+    val history = remember { mutableStateListOf<List<ClipEdit>>(emptyList()) }
+    var historyIndex by remember { mutableIntStateOf(0) }
     var activeIndex by remember { mutableIntStateOf(0) }
     var showPicker by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var exportHeight by remember { mutableIntStateOf(720) }
     var progress by remember { mutableIntStateOf(0) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
     var resultIsAudio by remember { mutableStateOf(false) }
@@ -133,15 +141,6 @@ fun EditorScreen(vm: AppViewModel) {
     val exportController = remember { ExportController(context) }
     DisposableEffect(Unit) {
         onDispose { exportController.release() }
-    }
-
-    LaunchedEffect(Unit) {
-        vm.consumeEditorSeed()?.let { entry ->
-            if (clips.none { it.entry.key == entry.key }) {
-                clips.add(ClipEdit(entry = entry))
-                activeIndex = clips.lastIndex
-            }
-        }
     }
 
     val previewPlayer = remember {
@@ -193,32 +192,104 @@ fun EditorScreen(vm: AppViewModel) {
         if (wasPlaying) previewPlayer.play()
     }
 
+    fun restoreTimeline(snapshot: List<ClipEdit>) {
+        val activeUid = clips.getOrNull(activeIndex)?.uid
+        clips.clear()
+        clips.addAll(snapshot)
+        val kept = if (activeUid != null) clips.indexOfFirst { it.uid == activeUid } else -1
+        activeIndex = if (kept >= 0) {
+            kept
+        } else {
+            activeIndex.coerceAtMost(clips.lastIndex.coerceAtLeast(0))
+        }
+        val restored = clips.getOrNull(activeIndex)
+        trimRange = (restored?.trimStartMs ?: 0L).toFloat()..(restored?.trimEndMs ?: 1L).toFloat()
+        speedValue = restored?.speed ?: 1f
+    }
+
+    fun commit(mutate: () -> Unit) {
+        val before = clips.toList()
+        mutate()
+        val after = clips.toList()
+        if (before == after) return
+        while (history.size - 1 > historyIndex) {
+            history.removeAt(history.lastIndex)
+        }
+        history.add(after)
+        historyIndex = history.lastIndex
+    }
+
+    fun undo() {
+        if (historyIndex <= 0) return
+        historyIndex--
+        restoreTimeline(history[historyIndex])
+    }
+
+    fun redo() {
+        if (historyIndex >= history.lastIndex) return
+        historyIndex++
+        restoreTimeline(history[historyIndex])
+    }
+
     fun updateActive(transform: (ClipEdit) -> ClipEdit) {
-        if (activeIndex in clips.indices) {
-            clips[activeIndex] = transform(clips[activeIndex])
+        commit {
+            if (activeIndex in clips.indices) {
+                clips[activeIndex] = transform(clips[activeIndex])
+            }
         }
     }
 
     fun addClip(entry: MediaEntry) {
         if (clips.none { it.entry.key == entry.key }) {
-            clips.add(ClipEdit(entry = entry))
-            activeIndex = clips.lastIndex
+            commit {
+                clips.add(ClipEdit(entry = entry))
+                activeIndex = clips.lastIndex
+            }
         }
         showPicker = false
     }
 
     fun duplicateActive() {
         if (activeIndex !in clips.indices) return
-        val copy = clips[activeIndex].copy(uid = UUID.randomUUID().toString())
-        clips.add(activeIndex + 1, copy)
-        activeIndex++
+        commit {
+            val copy = clips[activeIndex].copy(uid = UUID.randomUUID().toString())
+            clips.add(activeIndex + 1, copy)
+            activeIndex++
+        }
+    }
+
+    fun removeClipAt(index: Int) {
+        if (index !in clips.indices) return
+        commit {
+            val activeUid = clips.getOrNull(activeIndex)?.uid
+            clips.removeAt(index)
+            val kept = if (activeUid != null) clips.indexOfFirst { it.uid == activeUid } else -1
+            activeIndex = if (kept >= 0) {
+                kept
+            } else {
+                activeIndex.coerceAtMost(clips.lastIndex.coerceAtLeast(0))
+            }
+        }
     }
 
     fun removeActive() {
-        if (activeIndex in clips.indices) {
-            clips.removeAt(activeIndex)
-            activeIndex = (activeIndex - 1).coerceAtLeast(0)
-            if (clips.isEmpty()) activeIndex = 0
+        removeClipAt(activeIndex)
+    }
+
+    fun moveActiveTo(target: Int) {
+        if (activeIndex !in clips.indices || target !in clips.indices || target == activeIndex) return
+        commit {
+            val current = clips.removeAt(activeIndex)
+            clips.add(target, current)
+            activeIndex = target
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        vm.consumeEditorSeed()?.let { entry ->
+            if (clips.none { it.entry.key == entry.key }) {
+                addClip(entry)
+            }
         }
     }
 
@@ -232,6 +303,7 @@ fun EditorScreen(vm: AppViewModel) {
         exportController.export(
             clips = clips.toList(),
             extractAudio = audioOnly,
+            exportHeight = exportHeight,
             onProgress = { progress = it },
             onDone = { uri ->
                 exporting = false
@@ -244,6 +316,9 @@ fun EditorScreen(vm: AppViewModel) {
             },
         )
     }
+
+    val canUndo = historyIndex > 0
+    val canRedo = historyIndex < history.lastIndex
 
     Column(
         modifier = Modifier
@@ -259,6 +334,24 @@ fun EditorScreen(vm: AppViewModel) {
             onBack = { vm.navigateBack() },
             accent = accent,
             actions = {
+                NeonIconButton(
+                    Icons.Rounded.Undo,
+                    "Deshacer",
+                    modifier = Modifier.alpha(if (canUndo) 1f else 0.35f),
+                    size = 38.dp,
+                    tint = accent,
+                    onClick = { if (canUndo) undo() },
+                )
+                Spacer(Modifier.width(6.dp))
+                NeonIconButton(
+                    Icons.Rounded.Redo,
+                    "Rehacer",
+                    modifier = Modifier.alpha(if (canRedo) 1f else 0.35f),
+                    size = 38.dp,
+                    tint = accent,
+                    onClick = { if (canRedo) redo() },
+                )
+                Spacer(Modifier.width(6.dp))
                 NeonIconButton(
                     Icons.Rounded.Add,
                     "Añadir clip",
@@ -332,39 +425,12 @@ fun EditorScreen(vm: AppViewModel) {
                 activeIndex = activeIndex,
                 accent = accent,
                 onSelect = { activeIndex = it },
-                onRemove = { index ->
-                    clips.removeAt(index)
-                    activeIndex = activeIndex.coerceAtMost(clips.lastIndex.coerceAtLeast(0))
-                },
+                onRemove = { index -> removeClipAt(index) },
                 onAdd = { showPicker = true },
-                onMoveLeft = {
-                    if (activeIndex > 0) {
-                        val current = clips.removeAt(activeIndex)
-                        clips.add(activeIndex - 1, current)
-                        activeIndex--
-                    }
-                },
-                onMoveRight = {
-                    if (activeIndex < clips.lastIndex) {
-                        val current = clips.removeAt(activeIndex)
-                        clips.add(activeIndex + 1, current)
-                        activeIndex++
-                    }
-                },
-                onMoveFirst = {
-                    if (activeIndex > 0) {
-                        val current = clips.removeAt(activeIndex)
-                        clips.add(0, current)
-                        activeIndex = 0
-                    }
-                },
-                onMoveLast = {
-                    if (activeIndex < clips.lastIndex) {
-                        val current = clips.removeAt(activeIndex)
-                        clips.add(clips.lastIndex, current)
-                        activeIndex = clips.lastIndex
-                    }
-                },
+                onMoveLeft = { moveActiveTo(activeIndex - 1) },
+                onMoveRight = { moveActiveTo(activeIndex + 1) },
+                onMoveFirst = { moveActiveTo(0) },
+                onMoveLast = { moveActiveTo(clips.lastIndex) },
             )
 
             Column(
@@ -473,6 +539,14 @@ fun EditorScreen(vm: AppViewModel) {
                                 updateActive { it.copy(speed = value) }
                             }
                         }
+                    CyberChip(
+                        "Aplanar cámara lenta",
+                        active.flattenSlowMo,
+                        accent = accent,
+                        leading = Icons.Rounded.Speed,
+                    ) {
+                        updateActive { it.copy(flattenSlowMo = !it.flattenSlowMo) }
+                    }
                 }
                 Spacer(Modifier.height(7.dp))
                 CyberSlider(
@@ -499,6 +573,25 @@ fun EditorScreen(vm: AppViewModel) {
                     }
                     CyberChip("Flip V", active.flipV, accent = accent, leading = Icons.Rounded.Flip) {
                         updateActive { it.copy(flipV = !it.flipV) }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SectionLabel("Proporción de recorte", accent = accent, trailing = {
+                    Text(
+                        active.crop.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Neon.Dim,
+                    )
+                })
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    CropPreset.entries.forEach { preset ->
+                        CyberChip(preset.label, active.crop == preset, accent = accent) {
+                            updateActive { it.copy(crop = preset) }
+                        }
                     }
                 }
 
@@ -548,13 +641,25 @@ fun EditorScreen(vm: AppViewModel) {
                         Spacer(Modifier.height(4.dp))
                         Text(
                             if (clips.size > 1) {
-                                "Se unirán ${clips.size} clips en un solo MP4 H.264 + AAC."
+                                "Se unirán ${clips.size} clips en un solo MP4 H.264 + AAC a ${exportHeight}p."
                             } else {
-                                "MP4 H.264 + AAC. Se guardará en Movies/NEONPLAY."
+                                "MP4 H.264 + AAC a ${exportHeight}p. Se guardará en Movies/NEONPLAY."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = Neon.Dim,
                         )
+                        Spacer(Modifier.height(10.dp))
+                        SectionLabel("Resolución", accent = accent)
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            listOf(720, 1080).forEach { height ->
+                                CyberChip("${height}p", exportHeight == height, accent = accent) {
+                                    exportHeight = height
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(12.dp))
                         NeonButton(
                             text = "Exportar video",
@@ -687,7 +792,13 @@ fun EditorScreen(vm: AppViewModel) {
                     text = "Compartir",
                     icon = Icons.Rounded.Share,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { shareUri(context, uri, resultIsAudio) },
+                    onClick = {
+                        ShareUtils.shareUri(
+                            context,
+                            uri,
+                            if (resultIsAudio) "audio/mp4" else "video/mp4",
+                        )
+                    },
                 )
             }
         }
@@ -961,18 +1072,6 @@ private fun openUri(context: android.content.Context, uri: Uri, audio: Boolean) 
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(intent)
-    } catch (_: Exception) {
-    }
-}
-
-private fun shareUri(context: android.content.Context, uri: Uri, audio: Boolean) {
-    try {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = if (audio) "audio/mp4" else "video/mp4"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "Compartir"))
     } catch (_: Exception) {
     }
 }

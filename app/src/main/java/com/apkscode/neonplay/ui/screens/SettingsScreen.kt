@@ -69,6 +69,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val hud by vm.hud.collectAsState()
     val gestures by vm.gestures.collectAsState()
     val glow by vm.glow.collectAsState()
+    val themeMode = vm.themeMode
     var cacheCleared by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
 
@@ -90,6 +91,27 @@ fun SettingsScreen(vm: AppViewModel) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
+            SectionLabel("MODO DE COLOR", accent = accent)
+            Spacer(Modifier.height(8.dp))
+            NeonPanel(Modifier.fillMaxWidth(), accent = accent) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("AUTO", "NOCHE", "CLARO").forEachIndexed { index, label ->
+                            CyberChip(
+                                text = label,
+                                selected = themeMode == index,
+                                modifier = Modifier.weight(1f),
+                                onClick = { vm.selectThemeMode(index) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
             SectionLabel("Paleta neón", accent = accent)
             Spacer(Modifier.height(8.dp))
             vm.accentNames.chunked(4).forEach { rowNames ->
@@ -327,7 +349,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Settings, null, tint = accent, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("NEONPLAY v1.0", style = MaterialTheme.typography.titleMedium, color = Neon.Text)
+                        Text("NEONPLAY v0.2", style = MaterialTheme.typography.titleMedium, color = Neon.Text)
                         Spacer(Modifier.weight(1f))
                         CyberBadge("MEDIA3", accent = accent)
                     }

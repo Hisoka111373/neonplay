@@ -8,4 +8,13 @@
         <item name="android:colorAccent">#00F0FF</item>
         <item name="android:fontFamily">sans</item>
     </style>
+
+    <style name="Theme.NeonPlay.Light" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#F2F6FC</item>
+        <item name="android:statusBarColor">#00000000</item>
+        <item name="android:navigationBarColor">#F2F6FC</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#007C8A</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
 </resources>

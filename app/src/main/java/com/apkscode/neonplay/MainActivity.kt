@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +78,7 @@ val LocalMediaDeleteHandler = staticCompositionLocalOf<(List<Uri>) -> Unit> { {}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(if (AppViewModel.preferredDark(this)) R.style.Theme_NeonPlay else R.style.Theme_NeonPlay_Light)
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
@@ -90,6 +92,11 @@ class MainActivity : ComponentActivity() {
 private fun NeonRoot(vm: AppViewModel) {
     val context = LocalContext.current
     val palette = vm.palette
+    val dark = when (vm.themeMode) {
+        1 -> true
+        2 -> false
+        else -> isSystemInDarkTheme()
+    }
     var granted by remember { mutableStateOf(hasMediaPermission(context)) }
     val glow by vm.glow.collectAsState()
 
@@ -143,9 +150,12 @@ private fun NeonRoot(vm: AppViewModel) {
     BackHandler(enabled = vm.screen != Screen.Library) {
         vm.navigateBack()
     }
+    BackHandler(enabled = vm.screen == Screen.Library && vm.videoFolderId != null) {
+        vm.closeVideoFolder()
+    }
 
     CompositionLocalProvider(LocalMediaDeleteHandler provides deleteHandler) {
-    CyberTheme(palette = palette) {
+    CyberTheme(palette = palette.copy(dark = dark)) {
         Box(Modifier.fillMaxSize().background(Neon.Bg)) {
             CyberBackdrop(
                 showGrid = vm.showGrid,

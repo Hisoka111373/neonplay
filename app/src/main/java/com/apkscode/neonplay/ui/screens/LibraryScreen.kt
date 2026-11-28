@@ -99,12 +99,14 @@ import com.apkscode.neonplay.data.MediaEntry
 import com.apkscode.neonplay.data.Playlist
 import com.apkscode.neonplay.data.SmartRule
 import com.apkscode.neonplay.data.SortMode
+import com.apkscode.neonplay.data.VideoFolder
 import com.apkscode.neonplay.playback.PlayerEngine
 import com.apkscode.neonplay.ui.AppViewModel
 import com.apkscode.neonplay.ui.LibraryScrollSnapshot
 import com.apkscode.neonplay.ui.components.CyberBadge
 import com.apkscode.neonplay.ui.components.CyberChip
 import com.apkscode.neonplay.ui.components.CyberDialog
+import com.apkscode.neonplay.ui.components.CyberTopBar
 import com.apkscode.neonplay.ui.components.EmptyState
 import com.apkscode.neonplay.ui.components.GlitchText
 import com.apkscode.neonplay.ui.components.MediaThumb
@@ -132,6 +134,7 @@ import kotlin.math.max
 @Composable
 fun LibraryScreen(vm: AppViewModel) {
     val videos by vm.videos.collectAsState()
+    val folders by vm.videoFolders.collectAsState()
     val audio by vm.audio.collectAsState()
     val loading by vm.loading.collectAsState()
     val error by vm.error.collectAsState()
@@ -213,8 +216,14 @@ fun LibraryScreen(vm: AppViewModel) {
 
     val allMedia = remember(videos, audio) { videos + audio }
     val byKey = remember(allMedia) { allMedia.associateBy { it.key } }
+    val openFolderId = vm.videoFolderId
+    val openFolder = folders.firstOrNull { it.id == openFolderId }
     val base = when (vm.tab) {
-        LibraryTab.VIDEOS -> videos
+        LibraryTab.VIDEOS -> if (openFolderId != null) {
+            videos.filter {
+                it.bucketId.ifBlank { it.bucketDisplayName.ifBlank { "ROOT" } } == openFolderId
+            }
+        } else videos
         LibraryTab.MUSIC -> audio
         LibraryTab.FAVORITES -> allMedia.filter { it.key in favorites }
         LibraryTab.LISTS -> emptyList()
@@ -274,12 +283,21 @@ fun LibraryScreen(vm: AppViewModel) {
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Header(
-            accent = accent,
-            onSearch = { showSearch = !showSearch },
-            onRefresh = { vm.refresh() },
-            onSettings = { vm.openSettings() },
-        )
+        if (vm.tab == LibraryTab.VIDEOS && openFolderId != null) {
+            CyberTopBar(
+                title = openFolder?.name ?: "VIDEOS",
+                subtitle = "${filtered.size} VIDEOS",
+                onBack = { vm.closeVideoFolder() },
+                accent = accent,
+            )
+        } else {
+            Header(
+                accent = accent,
+                onSearch = { showSearch = !showSearch },
+                onRefresh = { vm.refresh() },
+                onSettings = { vm.openSettings() },
+            )
+        }
         if (showSearch) {
             SearchField(vm.searchQuery, accent) { vm.searchQuery = it }
         }
@@ -291,8 +309,29 @@ fun LibraryScreen(vm: AppViewModel) {
             lists = playlists.size,
             trash = trashItems.size,
             accent = accent,
-            onSelect = { vm.tab = it },
+            onSelect = { vm.selectTab(it) },
         )
+        if (vm.tab == LibraryTab.VIDEOS && openFolderId == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                CyberChip("Todos", !vm.videoFoldersShown, accent = accent) {
+                    vm.showVideoFolders(false)
+                }
+                CyberChip(
+                    "Carpetas ${folders.size}",
+                    vm.videoFoldersShown,
+                    leading = Icons.Rounded.Folder,
+                    accent = accent,
+                ) {
+                    vm.showVideoFolders(true)
+                }
+            }
+        }
         if (error != null) {
             WarningBanner(
                 text = error.orEmpty(),
@@ -306,7 +345,7 @@ fun LibraryScreen(vm: AppViewModel) {
                 accent = accent,
                 onRestoreAll = {
                     vm.restoreFromTrash(trashItems)
-                    vm.tab = LibraryTab.VIDEOS
+                    vm.selectTab(LibraryTab.VIDEOS)
                 },
                 onEmpty = { confirmEmptyTrash = true },
             )
@@ -350,6 +389,13 @@ fun LibraryScreen(vm: AppViewModel) {
                     onMove = { playlist, from, to ->
                         vm.store.moveInPlaylist(playlist.id, from, to)
                     },
+                )
+                vm.tab == LibraryTab.VIDEOS &&
+                    vm.videoFoldersShown &&
+                    openFolderId == null -> FolderGrid(
+                    folders = folders,
+                    accent = accent,
+                    onOpen = { vm.openVideoFolder(it) },
                 )
                 loading && allMedia.isEmpty() -> LoadingState(accent)
                 filtered.isEmpty() -> EmptyState(
@@ -427,7 +473,7 @@ fun LibraryScreen(vm: AppViewModel) {
         )
         BottomBar(
             accent = accent,
-            onLibrary = { vm.tab = LibraryTab.VIDEOS },
+            onLibrary = { vm.selectTab(LibraryTab.VIDEOS) },
             onEditor = { vm.openEditor() },
             onSettings = { vm.openSettings() },
         )
@@ -707,6 +753,83 @@ fun LibraryScreen(vm: AppViewModel) {
                         confirmEmptyTrash = false
                     },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderGrid(
+    folders: List<VideoFolder>,
+    accent: Color,
+    onOpen: (String) -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        if (folders.isEmpty()) {
+            EmptyState(
+                icon = Icons.Rounded.Folder,
+                title = "sin carpetas",
+                subtitle = "No hay carpetas de video en este dispositivo.",
+                modifier = Modifier.align(Alignment.Center),
+                accent = accent,
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(158.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                gridItems(folders, key = { it.id }) { folder ->
+                    NeonPanel(
+                        modifier = Modifier.clickable { onOpen(folder.id) },
+                        accent = accent,
+                    ) {
+                        Column(Modifier.padding(8.dp)) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                                val cover = folder.cover
+                                if (cover != null) {
+                                    MediaThumb(
+                                        entry = cover,
+                                        modifier = Modifier.fillMaxSize(),
+                                        accent = accent,
+                                    )
+                                } else {
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(Neon.Surface.copy(alpha = 0.6f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Folder,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(32.dp),
+                                        )
+                                    }
+                                }
+                                CyberBadge(
+                                    text = "${folder.count} VIDEOS • ${folder.durationMs.asClock()}",
+                                    accent = accent,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(7.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = folder.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Neon.Text,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                    }
+                }
             }
         }
     }

@@ -2,6 +2,7 @@ package com.apkscode.neonplay.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.getValue
@@ -18,14 +19,18 @@ import com.apkscode.neonplay.data.MediaRepository
 import com.apkscode.neonplay.data.Playlist
 import com.apkscode.neonplay.data.SmartRule
 import com.apkscode.neonplay.data.SortMode
+import com.apkscode.neonplay.data.VideoFolder
 import com.apkscode.neonplay.playback.PlayerEngine
 import com.apkscode.neonplay.ui.theme.CyberPalette
-import com.apkscode.neonplay.ui.theme.Neon
+import com.apkscode.neonplay.ui.theme.DarkNeon
 import com.apkscode.neonplay.ui.theme.UiAnimation
 import com.apkscode.neonplay.util.M3U
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -42,7 +47,7 @@ data class LibraryScrollSnapshot(val anchorKey: String?, val index: Int, val off
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val store = LibraryStore(application)
-    private val prefs = application.getSharedPreferences("neonplay_ui", Context.MODE_PRIVATE)
+    private val prefs = application.getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
 
     private val _allVideos = MutableStateFlow<List<MediaEntry>>(emptyList())
     private val _allAudio = MutableStateFlow<List<MediaEntry>>(emptyList())
@@ -74,25 +79,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val libraryScroll = mutableMapOf<String, LibraryScrollSnapshot>()
 
     private val accentValues = listOf(
-        Triple("CIAN", Neon.Cyan, Neon.Magenta),
-        Triple("MAGENTA", Neon.Magenta, Neon.Cyan),
-        Triple("ÁCIDO", Neon.Lime, Neon.Cyan),
-        Triple("SOLAR", Neon.Yellow, Neon.Magenta),
-        Triple("ULTRA", Neon.Purple, Neon.Cyan),
-        Triple("ÁMBAR", Neon.Orange, Neon.Magenta),
-        Triple("VERDE", Neon.Verde, Neon.Plata),
-        Triple("ROSA", Neon.Rosa, Neon.Nocturno),
+        Triple("CIAN", DarkNeon.Cyan, DarkNeon.Magenta),
+        Triple("MAGENTA", DarkNeon.Magenta, DarkNeon.Cyan),
+        Triple("ÁCIDO", DarkNeon.Lime, DarkNeon.Cyan),
+        Triple("SOLAR", DarkNeon.Yellow, DarkNeon.Magenta),
+        Triple("ULTRA", DarkNeon.Purple, DarkNeon.Cyan),
+        Triple("ÁMBAR", DarkNeon.Orange, DarkNeon.Magenta),
+        Triple("VERDE", DarkNeon.Verde, DarkNeon.Plata),
+        Triple("ROSA", DarkNeon.Rosa, DarkNeon.Nocturno),
     )
 
     private val accent2Values = listOf(
-        "CIAN" to Neon.Magenta,
-        "MAGENTA" to Neon.Cyan,
-        "ÁCIDO" to Neon.Cyan,
-        "SOLAR" to Neon.Magenta,
-        "ULTRA" to Neon.Cyan,
-        "ÁMBAR" to Neon.Magenta,
-        "VERDE" to Neon.Plata,
-        "ROSA" to Neon.Nocturno,
+        "CIAN" to DarkNeon.Magenta,
+        "MAGENTA" to DarkNeon.Cyan,
+        "ÁCIDO" to DarkNeon.Cyan,
+        "SOLAR" to DarkNeon.Magenta,
+        "ULTRA" to DarkNeon.Cyan,
+        "ÁMBAR" to DarkNeon.Magenta,
+        "VERDE" to DarkNeon.Plata,
+        "ROSA" to DarkNeon.Nocturno,
     )
 
     var accentIndex by mutableIntStateOf(prefs.getInt(KEY_ACCENT, 0).coerceIn(accentValues.indices))
@@ -119,6 +124,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _glow = MutableStateFlow(prefs.getBoolean(KEY_GLOW, true))
     val glow: StateFlow<Boolean> = _glow.asStateFlow()
 
+    var themeMode by mutableIntStateOf(prefs.getInt(KEY_THEME_MODE, 0).coerceIn(0, 2))
+        private set
+
+    val videoFolders: StateFlow<List<VideoFolder>> = _videos.map { items ->
+        items.groupBy { it.bucketId.ifBlank { it.bucketDisplayName.ifBlank { "ROOT" } } }
+            .map { (id, entries) ->
+                val name = entries.firstOrNull()?.bucketDisplayName?.takeIf { it.isNotBlank() } ?: "VIDEOS"
+                VideoFolder(id, name, entries)
+            }
+            .sortedBy { it.name.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    var videoFoldersShown by mutableStateOf(false)
+    var videoFolderId by mutableStateOf<String?>(null)
+
     val palette: CyberPalette
         get() {
             val primary = accentValues[accentIndex.coerceIn(accentValues.indices)]
@@ -139,6 +159,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val accent2Names: List<String> get() = accent2Values.map { it.first }
     val accentColorPairs: List<Pair<Color, Color>> get() = accentValues.map { it.second to it.third }
     val accent2Colors: List<Color> get() = accent2Values.map { it.second }
+
+    fun selectThemeMode(mode: Int) {
+        themeMode = mode.coerceIn(0, 2)
+        prefs.edit().putInt(KEY_THEME_MODE, themeMode).apply()
+    }
+
+    fun selectTab(value: LibraryTab) {
+        tab = value
+        videoFoldersShown = false
+        videoFolderId = null
+    }
+
+    fun showVideoFolders(show: Boolean) {
+        videoFoldersShown = show
+        videoFolderId = null
+    }
+
+    fun openVideoFolder(id: String) {
+        videoFolderId = id
+    }
+
+    fun closeVideoFolder() {
+        videoFolderId = null
+    }
+
+    fun currentVideoFolder(): VideoFolder? = videoFolderId?.let { id ->
+        videoFolders.value.firstOrNull { it.id == id }
+    }
 
     fun setAccent(index: Int) {
         accentIndex = index.coerceIn(accentValues.indices)
@@ -247,7 +295,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun libraryScrollKey(): String =
-        "${tab.name}|${gridMode}|${searchQuery.trim().lowercase()}|${sortMode.name}"
+        "${tab.name}|${gridMode}|${searchQuery.trim().lowercase()}|${sortMode.name}|" +
+            "${videoFoldersShown}|${videoFolderId ?: "-"}"
 
     fun saveLibraryScroll(key: String, snapshot: LibraryScrollSnapshot) {
         libraryScroll[key] = snapshot
@@ -355,7 +404,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return keys.size
     }
 
-    private companion object {
+    companion object {
+        const val PREFS_UI = "neonplay_ui"
+        const val KEY_THEME_MODE = "theme_mode"
+
+        fun preferredDark(context: Context): Boolean {
+            val mode = context.getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                .getInt(KEY_THEME_MODE, 0).coerceIn(0, 2)
+            return when (mode) {
+                1 -> true
+                2 -> false
+                else -> context.resources.configuration.uiMode and
+                    Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            }
+        }
+
         const val KEY_ACCENT = "accent"
         const val KEY_ACCENT2 = "accent2"
         const val KEY_UI_ANIMATION = "ui_animation"
