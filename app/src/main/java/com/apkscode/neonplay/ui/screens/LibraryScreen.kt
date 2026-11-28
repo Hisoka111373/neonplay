@@ -82,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.apkscode.neonplay.LocalMediaDeleteHandler
 import com.apkscode.neonplay.data.LibraryTab
 import com.apkscode.neonplay.data.MediaEntry
 import com.apkscode.neonplay.data.Playlist
@@ -115,11 +116,14 @@ fun LibraryScreen(vm: AppViewModel) {
     val loading by vm.loading.collectAsState()
     val error by vm.error.collectAsState()
     val favorites by vm.store.favorites.collectAsState()
+    val trash by vm.store.trash.collectAsState()
+    val trashItems by vm.trashItems.collectAsState()
     val playlists by vm.store.playlists.collectAsState()
     val player by PlayerEngine.state.collectAsState()
     val palette = LocalCyber.current
     val accent = palette.accent
     val context = LocalContext.current
+    val deleteHandler = LocalMediaDeleteHandler.current
 
     var showSearch by remember { mutableStateOf(false) }
     var optionsEntry by remember { mutableStateOf<MediaEntry?>(null) }
@@ -127,6 +131,9 @@ fun LibraryScreen(vm: AppViewModel) {
     var createList by remember { mutableStateOf(false) }
     var pendingAdd by remember { mutableStateOf<MediaEntry?>(null) }
     var deleteList by remember { mutableStateOf<Playlist?>(null) }
+    var renameList by remember { mutableStateOf<Playlist?>(null) }
+    var permanentEntry by remember { mutableStateOf<MediaEntry?>(null) }
+    var confirmEmptyTrash by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
 
     val allMedia = remember(videos, audio) { videos + audio }
@@ -136,6 +143,7 @@ fun LibraryScreen(vm: AppViewModel) {
         LibraryTab.MUSIC -> audio
         LibraryTab.FAVORITES -> allMedia.filter { it.key in favorites }
         LibraryTab.LISTS -> emptyList()
+        LibraryTab.TRASH -> trashItems
     }
     val filtered = remember(base, vm.searchQuery, vm.sortMode) {
         val query = vm.searchQuery.trim().lowercase()
@@ -167,8 +175,9 @@ fun LibraryScreen(vm: AppViewModel) {
             current = vm.tab,
             videos = videos.size,
             audio = audio.size,
-            favorites = favorites.size,
+            favorites = favorites.count { it in byKey },
             lists = playlists.size,
+            trash = trashItems.size,
             accent = accent,
             onSelect = { vm.tab = it },
         )
@@ -179,7 +188,17 @@ fun LibraryScreen(vm: AppViewModel) {
                 onDismiss = { vm.clearError() },
             )
         }
-        if (vm.tab != LibraryTab.LISTS) {
+        if (vm.tab == LibraryTab.TRASH) {
+            TrashToolbar(
+                count = filtered.size,
+                accent = accent,
+                onRestoreAll = {
+                    vm.restoreFromTrash(trashItems)
+                    vm.tab = LibraryTab.VIDEOS
+                },
+                onEmpty = { confirmEmptyTrash = true },
+            )
+        } else if (vm.tab != LibraryTab.LISTS) {
             LibraryToolbar(
                 count = filtered.size,
                 gridMode = vm.gridMode,
@@ -208,12 +227,14 @@ fun LibraryScreen(vm: AppViewModel) {
                         if (entries.isNotEmpty()) vm.playPlaylist(entries)
                     },
                     onDelete = { deleteList = it },
+                    onRename = { renameList = it },
                 )
                 loading && allMedia.isEmpty() -> LoadingState(accent)
                 filtered.isEmpty() -> EmptyState(
                     icon = when (vm.tab) {
                         LibraryTab.VIDEOS -> Icons.Rounded.VideoLibrary
                         LibraryTab.MUSIC -> Icons.Rounded.MusicNote
+                        LibraryTab.TRASH -> Icons.Rounded.Delete
                         else -> Icons.Rounded.FavoriteBorder
                     },
                     title = if (vm.searchQuery.isBlank()) "sin señal" else "sin resultados",
@@ -221,6 +242,8 @@ fun LibraryScreen(vm: AppViewModel) {
                         vm.searchQuery.isNotBlank() -> "Prueba con otro término de búsqueda."
                         vm.tab == LibraryTab.VIDEOS -> "No hay videos en este dispositivo. Añade archivos y pulsa refrescar."
                         vm.tab == LibraryTab.MUSIC -> "No hay audio MP3 o música detectada."
+                        vm.tab == LibraryTab.TRASH -> "La papelera está vacía. Los archivos movidos aquí aparecerán en esta pestaña."
+                        vm.tab == LibraryTab.LISTS -> "Crea listas para mezclar videos y música en tu propio orden."
                         else -> "Marca tus videos y canciones favoritas con el corazón."
                     },
                     modifier = Modifier.align(Alignment.Center),
@@ -287,34 +310,49 @@ fun LibraryScreen(vm: AppViewModel) {
     optionsEntry?.let { entry ->
         CyberDialog(title = "opciones", onDismiss = { optionsEntry = null }, accent = accent) {
             Column {
-                ActionRow(Icons.Rounded.PlayArrow, "Reproducir ahora") {
-                    optionsEntry = null
-                    vm.playEntry(entry)
-                }
-                ActionRow(Icons.Rounded.PlaylistPlay, "Reproducir siguiente") {
-                    optionsEntry = null
-                    PlayerEngine.enqueueNext(context, entry)
-                }
-                ActionRow(
-                    if (entry.key in favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    if (entry.key in favorites) "Quitar de favoritos" else "Añadir a favoritos",
-                ) {
-                    vm.store.toggleFavorite(entry.key)
-                    optionsEntry = null
-                }
-                ActionRow(Icons.Rounded.PlaylistAdd, "Añadir a una lista") {
-                    optionsEntry = null
-                    addToListEntry = entry
-                }
-                if (entry.isVideo) {
-                    ActionRow(Icons.Rounded.Tune, "Editar video") {
+                if (vm.tab == LibraryTab.TRASH) {
+                    ActionRow(Icons.Rounded.Refresh, "Restaurar") {
                         optionsEntry = null
-                        vm.openEditor(entry)
+                        vm.restoreFromTrash(listOf(entry))
                     }
-                }
-                ActionRow(Icons.Rounded.Share, "Compartir") {
-                    optionsEntry = null
-                    shareEntry(context, entry)
+                    ActionRow(Icons.Rounded.Delete, "Borrar definitivamente") {
+                        optionsEntry = null
+                        permanentEntry = entry
+                    }
+                } else {
+                    ActionRow(Icons.Rounded.PlayArrow, "Reproducir ahora") {
+                        optionsEntry = null
+                        vm.playEntry(entry)
+                    }
+                    ActionRow(Icons.Rounded.PlaylistPlay, "Reproducir siguiente") {
+                        optionsEntry = null
+                        PlayerEngine.enqueueNext(context, entry)
+                    }
+                    ActionRow(
+                        if (entry.key in favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        if (entry.key in favorites) "Quitar de favoritos" else "Añadir a favoritos",
+                    ) {
+                        vm.store.toggleFavorite(entry.key)
+                        optionsEntry = null
+                    }
+                    ActionRow(Icons.Rounded.PlaylistAdd, "Añadir a una lista") {
+                        optionsEntry = null
+                        addToListEntry = entry
+                    }
+                    if (entry.isVideo) {
+                        ActionRow(Icons.Rounded.Tune, "Editar video") {
+                            optionsEntry = null
+                            vm.openEditor(entry)
+                        }
+                    }
+                    ActionRow(Icons.Rounded.Share, "Compartir") {
+                        optionsEntry = null
+                        shareEntry(context, entry)
+                    }
+                    ActionRow(Icons.Rounded.Delete, "Mover a papelera") {
+                        optionsEntry = null
+                        vm.moveToTrash(listOf(entry))
+                    }
                 }
             }
         }
@@ -398,6 +436,78 @@ fun LibraryScreen(vm: AppViewModel) {
                     onClick = {
                         vm.store.deletePlaylist(playlist.id)
                         deleteList = null
+                    },
+                )
+            }
+        }
+    }
+
+    renameList?.let { playlist ->
+        var name by remember { mutableStateOf(playlist.name) }
+        CyberDialog(title = "renombrar lista", onDismiss = { renameList = null }, accent = accent) {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = neonFieldColors(accent),
+                    shape = RoundedCornerShape(10.dp),
+                )
+                Spacer(Modifier.height(14.dp))
+                NeonButton(
+                    text = "Guardar",
+                    icon = Icons.Rounded.Edit,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        vm.store.renamePlaylist(playlist.id, name)
+                        renameList = null
+                    },
+                )
+            }
+        }
+    }
+
+    permanentEntry?.let { entry ->
+        CyberDialog(title = "borrar definitivamente", onDismiss = { permanentEntry = null }, accent = accent) {
+            Column {
+                Text(
+                    "Esto borrará \"${entry.title}\" del dispositivo. No se puede deshacer.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Neon.Dim,
+                )
+                Spacer(Modifier.height(14.dp))
+                NeonButton(
+                    text = "Borrar",
+                    icon = Icons.Rounded.Delete,
+                    modifier = Modifier.fillMaxWidth(),
+                    accent = Neon.Danger,
+                    onClick = {
+                        deleteHandler(listOf(entry.uri))
+                        permanentEntry = null
+                    },
+                )
+            }
+        }
+    }
+
+    if (confirmEmptyTrash) {
+        CyberDialog(title = "vaciar papelera", onDismiss = { confirmEmptyTrash = false }, accent = accent) {
+            Column {
+                Text(
+                    "Se borrarán definitivamente ${trash.size} archivos. No se puede deshacer.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Neon.Dim,
+                )
+                Spacer(Modifier.height(14.dp))
+                NeonButton(
+                    text = "Vaciar papelera",
+                    icon = Icons.Rounded.Delete,
+                    modifier = Modifier.fillMaxWidth(),
+                    accent = Neon.Danger,
+                    onClick = {
+                        deleteHandler(trashItems.map { it.uri })
+                        confirmEmptyTrash = false
                     },
                 )
             }
@@ -494,6 +604,7 @@ private fun TabsBar(
     audio: Int,
     favorites: Int,
     lists: Int,
+    trash: Int,
     accent: Color,
     onSelect: (LibraryTab) -> Unit,
 ) {
@@ -515,6 +626,9 @@ private fun TabsBar(
         }
         CyberChip("Listas $lists", current == LibraryTab.LISTS, accent = accent) {
             onSelect(LibraryTab.LISTS)
+        }
+        CyberChip("Papelera $trash", current == LibraryTab.TRASH, accent = accent) {
+            onSelect(LibraryTab.TRASH)
         }
     }
 }
@@ -586,6 +700,31 @@ private fun LibraryToolbar(
             tint = accent,
             onClick = onToggleGrid,
         )
+    }
+}
+
+@Composable
+private fun TrashToolbar(
+    count: Int,
+    accent: Color,
+    onRestoreAll: () -> Unit,
+    onEmpty: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$count EN PAPELERA",
+            style = MaterialTheme.typography.labelSmall,
+            color = Neon.Dim,
+            modifier = Modifier.weight(1f),
+        )
+        CyberChip("Restaurar", false, accent = accent, leading = Icons.Rounded.Refresh, onClick = onRestoreAll)
+        Spacer(Modifier.width(6.dp))
+        CyberChip("Vaciar", false, accent = accent, leading = Icons.Rounded.Delete, onClick = onEmpty)
     }
 }
 
@@ -799,6 +938,7 @@ private fun PlaylistContent(
     onCreate: () -> Unit,
     onPlay: (Playlist) -> Unit,
     onDelete: (Playlist) -> Unit,
+    onRename: (Playlist) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -866,6 +1006,14 @@ private fun PlaylistContent(
                                     size = 36.dp,
                                     tint = accent,
                                     onClick = { onPlay(playlist) },
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                NeonIconButton(
+                                    Icons.Rounded.Edit,
+                                    "Renombrar lista",
+                                    size = 36.dp,
+                                    tint = accent,
+                                    onClick = { onRename(playlist) },
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 NeonIconButton(

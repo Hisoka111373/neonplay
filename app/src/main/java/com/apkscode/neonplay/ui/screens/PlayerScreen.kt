@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Favorite
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -63,6 +65,8 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -111,6 +115,7 @@ import com.apkscode.neonplay.ui.components.CyberDialog
 import com.apkscode.neonplay.ui.components.CyberSlider
 import com.apkscode.neonplay.ui.components.EmptyState
 import com.apkscode.neonplay.ui.components.MediaThumb
+import com.apkscode.neonplay.ui.components.NeonButton
 import com.apkscode.neonplay.ui.components.NeonIconButton
 import com.apkscode.neonplay.ui.components.NeonPanel
 import com.apkscode.neonplay.ui.components.NeonSeekBar
@@ -139,6 +144,7 @@ fun PlayerScreen(vm: AppViewModel) {
     var aspectMode by remember { mutableStateOf(AspectMode.FIT) }
     var showSleep by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var saveQueueName by remember { mutableStateOf<String?>(null) }
     var showEq by remember { mutableStateOf(false) }
     var showOptions by remember { mutableStateOf(false) }
 
@@ -242,8 +248,53 @@ fun PlayerScreen(vm: AppViewModel) {
                 PlayerEngine.playQueueIndex(it)
                 showQueue = false
             },
+            onRemove = { PlayerEngine.removeQueueIndex(it) },
+            onSave = {
+                showQueue = false
+                saveQueueName = ""
+            },
+            onClear = { PlayerEngine.clearUpcoming() },
             onDismiss = { showQueue = false },
         )
+    }
+    saveQueueName?.let { initialName ->
+        var name by remember { mutableStateOf(initialName) }
+        CyberDialog(title = "guardar cola", onDismiss = { saveQueueName = null }, accent = accent) {
+            Column {
+                Text(
+                    "${PlayerEngine.queue.size} pistas se guardarán en una lista nueva.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Neon.Dim,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text("NOMBRE DE LA LISTA", style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = Neon.Dim2.copy(alpha = 0.5f),
+                        cursorColor = accent,
+                        focusedTextColor = Neon.Text,
+                        unfocusedTextColor = Neon.Text,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                )
+                Spacer(Modifier.height(14.dp))
+                NeonButton(
+                    text = "Guardar",
+                    icon = Icons.Rounded.PlaylistAdd,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val playlist = vm.store.createPlaylist(name)
+                        vm.store.addToPlaylist(playlist.id, PlayerEngine.queue.map { it.key })
+                        saveQueueName = null
+                    },
+                )
+            }
+        }
     }
     if (showEq) {
         EqualizerDialog(
@@ -1186,6 +1237,9 @@ private fun QueueDialog(
     currentKey: String?,
     accent: Color,
     onSelect: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onSave: () -> Unit,
+    onClear: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     CyberDialog("cola de reproducción", onDismiss = onDismiss, accent = accent) {
@@ -1195,6 +1249,11 @@ private fun QueueDialog(
                 style = MaterialTheme.typography.labelSmall,
                 color = Neon.Dim,
             )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CyberChip("Guardar", false, accent = accent, leading = Icons.Rounded.PlaylistAdd, onClick = onSave)
+                CyberChip("Limpiar", false, accent = Neon.Danger, leading = Icons.Rounded.Delete, onClick = onClear)
+            }
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.heightIn(max = 360.dp)) {
                 items(queue.size) { index ->
@@ -1231,6 +1290,16 @@ private fun QueueDialog(
                                 color = Neon.Dim,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (!selected) {
+                            Spacer(Modifier.width(6.dp))
+                            NeonIconButton(
+                                Icons.Rounded.Delete,
+                                "Quitar de la cola",
+                                size = 28.dp,
+                                tint = Neon.Danger,
+                                onClick = { onRemove(index) },
                             )
                         }
                     }

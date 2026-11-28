@@ -17,6 +17,11 @@ class LibraryStore(context: Context) {
     )
     val favorites: StateFlow<Set<String>> = _favorites.asStateFlow()
 
+    private val _trash = MutableStateFlow(
+        prefs.getStringSet(KEY_TRASH, emptySet())?.toSet() ?: emptySet(),
+    )
+    val trash: StateFlow<Set<String>> = _trash.asStateFlow()
+
     private val _playlists = MutableStateFlow(readPlaylists())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
 
@@ -27,6 +32,25 @@ class LibraryStore(context: Context) {
         if (!next.add(key)) next.remove(key)
         _favorites.value = next
         prefs.edit().putStringSet(KEY_FAVORITES, next).apply()
+    }
+
+    fun moveToTrash(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val next = _trash.value + keys.toSet()
+        _trash.value = next
+        prefs.edit().putStringSet(KEY_TRASH, next).apply()
+    }
+
+    fun removeFromTrash(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val next = _trash.value - keys.toSet()
+        _trash.value = next
+        prefs.edit().putStringSet(KEY_TRASH, next).apply()
+    }
+
+    fun clearTrash() {
+        _trash.value = emptySet()
+        prefs.edit().remove(KEY_TRASH).apply()
     }
 
     fun createPlaylist(name: String): Playlist {
@@ -124,6 +148,7 @@ class LibraryStore(context: Context) {
     private companion object {
         const val PREFS = "neonplay_library"
         const val KEY_FAVORITES = "favorites"
+        const val KEY_TRASH = "trash"
         const val KEY_PLAYLISTS = "playlists"
     }
 }

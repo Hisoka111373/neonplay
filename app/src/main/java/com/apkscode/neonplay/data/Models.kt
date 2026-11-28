@@ -39,7 +39,7 @@ data class Playlist(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-enum class LibraryTab { VIDEOS, MUSIC, FAVORITES, LISTS }
+enum class LibraryTab { VIDEOS, MUSIC, FAVORITES, LISTS, TRASH }
 
 enum class SortMode(val label: String) {
     DATE("RECIENTES"),

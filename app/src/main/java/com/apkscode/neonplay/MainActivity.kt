@@ -1,16 +1,19 @@
 package com.apkscode.neonplay
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,12 +36,14 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -65,6 +70,8 @@ import com.apkscode.neonplay.ui.screens.SettingsScreen
 import com.apkscode.neonplay.ui.theme.CyberTheme
 import com.apkscode.neonplay.ui.theme.Neon
 
+val LocalMediaDeleteHandler = staticCompositionLocalOf<(List<Uri>) -> Unit> { {} }
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,6 +93,29 @@ private fun NeonRoot(vm: AppViewModel) {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         granted = hasMediaPermission(context)
+    }
+
+    var pendingUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val deleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) vm.onDeleteApproved(pendingUris)
+        pendingUris = emptyList()
+    }
+    val deleteHandler: (List<Uri>) -> Unit = { uris ->
+        pendingUris = uris
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val request = MediaStore.createDeleteRequest(context.contentResolver, uris)
+                deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+            } catch (_: Exception) {
+                vm.onDeleteApproved(uris)
+                pendingUris = emptyList()
+            }
+        } else {
+            vm.onDeleteApproved(uris)
+            pendingUris = emptyList()
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -110,6 +140,7 @@ private fun NeonRoot(vm: AppViewModel) {
         vm.navigateBack()
     }
 
+    CompositionLocalProvider(LocalMediaDeleteHandler provides deleteHandler) {
     CyberTheme(palette = palette) {
         Box(Modifier.fillMaxSize().background(Neon.Bg)) {
             CyberBackdrop(
@@ -137,6 +168,7 @@ private fun NeonRoot(vm: AppViewModel) {
                 )
             }
         }
+    }
     }
 }
 

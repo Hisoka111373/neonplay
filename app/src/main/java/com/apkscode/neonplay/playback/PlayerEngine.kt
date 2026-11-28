@@ -99,7 +99,21 @@ object PlayerEngine {
         init(context)
         queue = items
         currentIndex = startIndex.coerceIn(items.indices)
-        _state.update { it.copy(isBuffering = true, error = null, cues = emptyList()) }
+        val current = items[currentIndex]
+        _state.update {
+            it.copy(
+                isBuffering = true,
+                error = null,
+                cues = emptyList(),
+                mediaKey = current.key,
+                title = current.title,
+                artist = current.artist,
+                album = current.album,
+                isVideo = current.isVideo,
+                videoWidth = if (current.isVideo) current.width else 0,
+                videoHeight = if (current.isVideo) current.height else 0,
+            )
+        }
         scope.launch {
             val mediaItems = buildMediaItems(context, items)
             player.setMediaItems(mediaItems, currentIndex, 0L)
@@ -182,6 +196,33 @@ object PlayerEngine {
             player.seekTo(index, 0L)
             player.play()
         }
+    }
+
+    fun removeQueueIndex(index: Int) {
+        if (!::player.isInitialized) return
+        if (index !in 0 until player.mediaItemCount) return
+        if (player.mediaItemCount <= 1 || index == player.currentMediaItemIndex) return
+        val key = queue.getOrNull(index)?.key
+        player.removeMediaItem(index)
+        if (key != null) queue = queue.filterNot { it.key == key }
+        currentIndex = player.currentMediaItemIndex
+        _state.update {
+            it.copy(
+                hasPrevious = player.hasPreviousMediaItem(),
+                hasNext = player.hasNextMediaItem(),
+            )
+        }
+    }
+
+    fun clearUpcoming() {
+        if (!::player.isInitialized) return
+        for (index in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1) {
+            player.removeMediaItem(index)
+        }
+        currentIndex = player.currentMediaItemIndex
+        val keep = currentIndex.coerceIn(0, queue.lastIndex)
+        queue = queue.take(keep + 1)
+        _state.update { it.copy(hasNext = false) }
     }
 
     fun setSpeed(speed: Float) {
