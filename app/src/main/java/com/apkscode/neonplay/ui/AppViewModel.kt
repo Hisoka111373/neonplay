@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.ui.graphics.Color
 import com.apkscode.neonplay.data.LibraryStore
 import com.apkscode.neonplay.data.LibraryTab
 import com.apkscode.neonplay.data.MediaEntry
@@ -20,6 +21,7 @@ import com.apkscode.neonplay.data.SortMode
 import com.apkscode.neonplay.playback.PlayerEngine
 import com.apkscode.neonplay.ui.theme.CyberPalette
 import com.apkscode.neonplay.ui.theme.Neon
+import com.apkscode.neonplay.ui.theme.UiAnimation
 import com.apkscode.neonplay.util.M3U
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +36,8 @@ sealed interface Screen {
 }
 
 data class AccentOption(val name: String, val accent: android.graphics.Color, val accent2: android.graphics.Color)
+
+data class LibraryScrollSnapshot(val anchorKey: String?, val index: Int, val offset: Int)
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -67,7 +71,39 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var editorSeed by mutableStateOf<MediaEntry?>(null)
         private set
 
-    var accentIndex by mutableIntStateOf(prefs.getInt(KEY_ACCENT, 0))
+    private val libraryScroll = mutableMapOf<String, LibraryScrollSnapshot>()
+
+    private val accentValues = listOf(
+        Triple("CIAN", Neon.Cyan, Neon.Magenta),
+        Triple("MAGENTA", Neon.Magenta, Neon.Cyan),
+        Triple("ÁCIDO", Neon.Lime, Neon.Cyan),
+        Triple("SOLAR", Neon.Yellow, Neon.Magenta),
+        Triple("ULTRA", Neon.Purple, Neon.Cyan),
+        Triple("ÁMBAR", Neon.Orange, Neon.Magenta),
+        Triple("VERDE", Neon.Verde, Neon.Plata),
+        Triple("ROSA", Neon.Rosa, Neon.Nocturno),
+    )
+
+    private val accent2Values = listOf(
+        "CIAN" to Neon.Magenta,
+        "MAGENTA" to Neon.Cyan,
+        "ÁCIDO" to Neon.Cyan,
+        "SOLAR" to Neon.Magenta,
+        "ULTRA" to Neon.Cyan,
+        "ÁMBAR" to Neon.Magenta,
+        "VERDE" to Neon.Plata,
+        "ROSA" to Neon.Nocturno,
+    )
+
+    var accentIndex by mutableIntStateOf(prefs.getInt(KEY_ACCENT, 0).coerceIn(accentValues.indices))
+        private set
+    var accent2Index by mutableIntStateOf(prefs.getInt(KEY_ACCENT2, 0).coerceIn(accent2Values.indices))
+        private set
+    var uiAnimation by mutableStateOf(readUiAnimation())
+        private set
+    var animDurationMs by mutableIntStateOf(
+        prefs.getInt(KEY_ANIM_DURATION, 200).coerceIn(MIN_ANIM_DURATION_MS, MAX_ANIM_DURATION_MS),
+    )
         private set
     var scanlines by mutableStateOf(prefs.getBoolean(KEY_SCANLINES, true))
         private set
@@ -83,32 +119,50 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _glow = MutableStateFlow(prefs.getBoolean(KEY_GLOW, true))
     val glow: StateFlow<Boolean> = _glow.asStateFlow()
 
-    private val accentValues = listOf(
-        Triple("CIAN", Neon.Cyan, Neon.Magenta),
-        Triple("MAGENTA", Neon.Magenta, Neon.Cyan),
-        Triple("ÁCIDO", Neon.Lime, Neon.Cyan),
-        Triple("SOLAR", Neon.Yellow, Neon.Magenta),
-        Triple("ULTRA", Neon.Purple, Neon.Cyan),
-        Triple("ÁMBAR", Neon.Orange, Neon.Magenta),
-    )
-
     val palette: CyberPalette
-        get() = accentValues[accentIndex.coerceIn(accentValues.indices)].let { (_, a, b) ->
-            CyberPalette(
-                accent = a,
-                accent2 = b,
+        get() {
+            val primary = accentValues[accentIndex.coerceIn(accentValues.indices)]
+            val secondary = accent2Values[accent2Index.coerceIn(accent2Values.indices)].second
+            return CyberPalette(
+                accent = primary.second,
+                accent2 = secondary,
                 scanlines = scanlines,
                 grid = showGrid,
                 hud = _hud.value,
                 glow = _glow.value,
+                animation = uiAnimation,
+                animDurationMs = animDurationMs,
             )
         }
 
     val accentNames: List<String> get() = accentValues.map { it.first }
+    val accent2Names: List<String> get() = accent2Values.map { it.first }
+    val accentColorPairs: List<Pair<Color, Color>> get() = accentValues.map { it.second to it.third }
+    val accent2Colors: List<Color> get() = accent2Values.map { it.second }
 
     fun setAccent(index: Int) {
         accentIndex = index.coerceIn(accentValues.indices)
         prefs.edit().putInt(KEY_ACCENT, accentIndex).apply()
+    }
+
+    fun setAccent2(index: Int) {
+        accent2Index = index.coerceIn(accent2Values.indices)
+        prefs.edit().putInt(KEY_ACCENT2, accent2Index).apply()
+    }
+
+    fun updateUiAnimation(value: UiAnimation) {
+        uiAnimation = value
+        prefs.edit().putString(KEY_UI_ANIMATION, value.name).apply()
+    }
+
+    fun updateAnimDurationMs(value: Int) {
+        animDurationMs = value.coerceIn(MIN_ANIM_DURATION_MS, MAX_ANIM_DURATION_MS)
+        prefs.edit().putInt(KEY_ANIM_DURATION, animDurationMs).apply()
+    }
+
+    private fun readUiAnimation(): UiAnimation {
+        val stored = prefs.getString(KEY_UI_ANIMATION, UiAnimation.FADE.name) ?: UiAnimation.FADE.name
+        return runCatching { UiAnimation.valueOf(stored) }.getOrDefault(UiAnimation.FADE)
     }
 
     fun updateScanlines(enabled: Boolean) {
@@ -191,6 +245,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         store.removeFromTrash(uris.map { it.toString() })
         refresh()
     }
+
+    fun libraryScrollKey(): String =
+        "${tab.name}|${gridMode}|${searchQuery.trim().lowercase()}|${sortMode.name}"
+
+    fun saveLibraryScroll(key: String, snapshot: LibraryScrollSnapshot) {
+        libraryScroll[key] = snapshot
+    }
+
+    fun consumeLibraryScroll(key: String): LibraryScrollSnapshot? = libraryScroll.remove(key)
+
+    fun hasLibraryScroll(key: String): Boolean = libraryScroll.containsKey(key)
 
     fun play(entries: List<MediaEntry>, index: Int) {
         if (entries.isEmpty()) return
@@ -292,10 +357,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val KEY_ACCENT = "accent"
+        const val KEY_ACCENT2 = "accent2"
+        const val KEY_UI_ANIMATION = "ui_animation"
+        const val KEY_ANIM_DURATION = "anim_duration_ms"
         const val KEY_SCANLINES = "scanlines"
         const val KEY_GRID = "grid"
         const val KEY_HUD = "hud"
         const val KEY_GESTURES = "gestures"
         const val KEY_GLOW = "glow"
+        const val MIN_ANIM_DURATION_MS = 80
+        const val MAX_ANIM_DURATION_MS = 250
     }
 }

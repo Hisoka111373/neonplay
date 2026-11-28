@@ -3,17 +3,28 @@
 package com.apkscode.neonplay.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +71,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -78,12 +91,72 @@ import com.apkscode.neonplay.data.MediaEntry
 import com.apkscode.neonplay.data.MediaRepository
 import com.apkscode.neonplay.ui.theme.LocalCyber
 import com.apkscode.neonplay.ui.theme.Neon
+import com.apkscode.neonplay.ui.theme.UiAnimation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
+
+@Composable
+private fun interactionFeedback(
+    source: MutableInteractionSource,
+    animation: UiAnimation,
+    durationMs: Int,
+): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val targetScale = if (!pressed) {
+        1f
+    } else {
+        when (animation) {
+            UiAnimation.NONE -> 1f
+            UiAnimation.FADE -> 0.985f
+            UiAnimation.SLIDE -> 0.97f
+            UiAnimation.ZOOM -> 0.92f
+            UiAnimation.GLITCH -> 0.94f
+        }
+    }
+    val targetAlpha = if (!pressed) {
+        1f
+    } else {
+        when (animation) {
+            UiAnimation.NONE -> 1f
+            UiAnimation.FADE -> 0.72f
+            UiAnimation.SLIDE -> 0.84f
+            UiAnimation.ZOOM -> 0.9f
+            UiAnimation.GLITCH -> 0.78f
+        }
+    }
+    val duration = (durationMs.coerceIn(80, 250) * 0.55f).toInt().coerceIn(60, 140)
+    val spec = tween<Float>(durationMillis = duration, easing = FastOutSlowInEasing)
+    val scale by animateFloatAsState(targetValue = targetScale, animationSpec = spec, label = "pulso")
+    val alpha by animateFloatAsState(targetValue = targetAlpha, animationSpec = spec, label = "opacidad")
+    return Modifier.graphicsLayer(scaleX = scale, scaleY = scale, alpha = alpha)
+}
+
+private fun dialogEnterTransition(animation: UiAnimation, durationMs: Int): EnterTransition {
+    val duration = durationMs.coerceIn(80, 250)
+    return when (animation) {
+        UiAnimation.NONE -> fadeIn(animationSpec = tween(0))
+        UiAnimation.FADE -> fadeIn(animationSpec = tween(duration / 2))
+        UiAnimation.SLIDE -> fadeIn(animationSpec = tween(duration / 2)) + slideInVertically(
+            tween<IntOffset>(durationMillis = duration, easing = FastOutSlowInEasing),
+            { it / 8 },
+        )
+        UiAnimation.ZOOM -> fadeIn(animationSpec = tween(duration / 2)) + scaleIn(
+            initialScale = 0.88f,
+            animationSpec = tween(duration, easing = FastOutSlowInEasing),
+        )
+        UiAnimation.GLITCH -> fadeIn(animationSpec = keyframes<Float> {
+            durationMillis = duration
+            0f at 0
+            0.75f at (duration * 0.2f).toInt()
+            0.3f at (duration * 0.4f).toInt()
+            1f at duration
+        }) + scaleIn(initialScale = 0.93f, animationSpec = tween(duration / 2))
+    }
+}
 
 @Composable
 fun CyberBackdrop(
@@ -283,15 +356,19 @@ fun NeonButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val palette = LocalCyber.current
+    val interaction = remember { MutableInteractionSource() }
+    val feedback = interactionFeedback(interaction, palette.animation, palette.animDurationMs)
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
+            .then(feedback)
             .clip(shape)
             .background(
                 Brush.horizontalGradient(
                     listOf(
                         accent.copy(alpha = if (enabled) 0.20f else 0.05f),
-                        LocalCyber.current.accent2.copy(alpha = if (enabled) 0.18f else 0.05f),
+                        palette.accent2.copy(alpha = if (enabled) 0.18f else 0.05f),
                     ),
                 ),
             )
@@ -300,12 +377,17 @@ fun NeonButton(
                 Brush.horizontalGradient(
                     listOf(
                         accent.copy(alpha = if (enabled) 0.9f else 0.25f),
-                        LocalCyber.current.accent2.copy(alpha = if (enabled) 0.8f else 0.25f),
+                        palette.accent2.copy(alpha = if (enabled) 0.8f else 0.25f),
                     ),
                 ),
                 shape,
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
             .padding(horizontal = 18.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -337,13 +419,21 @@ fun NeonIconButton(
     selected: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val palette = LocalCyber.current
+    val interaction = remember { MutableInteractionSource() }
+    val feedback = interactionFeedback(interaction, palette.animation, palette.animDurationMs)
     Box(
         modifier = modifier
+            .then(feedback)
             .size(size)
             .clip(CircleShape)
             .background(if (selected) tint.copy(alpha = 0.18f) else Neon.Surface2.copy(alpha = 0.65f))
             .border(1.dp, tint.copy(alpha = if (selected) 0.95f else 0.35f), CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(size * 0.48f))
@@ -359,8 +449,12 @@ fun CyberChip(
     leading: ImageVector? = null,
     onClick: () -> Unit,
 ) {
+    val palette = LocalCyber.current
+    val interaction = remember { MutableInteractionSource() }
+    val feedback = interactionFeedback(interaction, palette.animation, palette.animDurationMs)
     Row(
         modifier = modifier
+            .then(feedback)
             .clip(RoundedCornerShape(9.dp))
             .background(if (selected) accent.copy(alpha = 0.18f) else Neon.Surface.copy(alpha = 0.55f))
             .border(
@@ -368,7 +462,11 @@ fun CyberChip(
                 if (selected) accent else Neon.Dim2.copy(alpha = 0.45f),
                 RoundedCornerShape(9.dp),
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -667,6 +765,9 @@ fun CyberDialog(
     accent: Color = LocalCyber.current.accent,
     content: @Composable () -> Unit,
 ) {
+    val palette = LocalCyber.current
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -679,28 +780,35 @@ fun CyberDialog(
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
-            NeonPanel(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = false, onClick = {}),
-                accent = accent,
+            AnimatedVisibility(
+                visible = visible,
+                modifier = Modifier.fillMaxWidth(),
+                enter = dialogEnterTransition(palette.animation, palette.animDurationMs),
+                exit = fadeOut(animationSpec = tween(80)),
             ) {
-                Column(Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .size(width = 3.dp, height = 18.dp)
-                                .background(accent),
-                        )
-                        Spacer(Modifier.width(9.dp))
-                        Text(
-                            text = title.uppercase(),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Neon.Text,
-                        )
+                NeonPanel(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = false, onClick = {}),
+                    accent = accent,
+                ) {
+                    Column(Modifier.padding(20.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(width = 3.dp, height = 18.dp)
+                                    .background(accent),
+                            )
+                            Spacer(Modifier.width(9.dp))
+                            Text(
+                                text = title.uppercase(),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Neon.Text,
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        content()
                     }
-                    Spacer(Modifier.height(16.dp))
-                    content()
                 }
             }
         }

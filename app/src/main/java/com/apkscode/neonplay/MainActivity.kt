@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,6 +71,7 @@ import com.apkscode.neonplay.ui.screens.PlayerScreen
 import com.apkscode.neonplay.ui.screens.SettingsScreen
 import com.apkscode.neonplay.ui.theme.CyberTheme
 import com.apkscode.neonplay.ui.theme.Neon
+import com.apkscode.neonplay.ui.theme.screenContentTransform
 
 val LocalMediaDeleteHandler = staticCompositionLocalOf<(List<Uri>) -> Unit> { {} }
 
@@ -151,11 +153,23 @@ private fun NeonRoot(vm: AppViewModel) {
                 showGlow = glow,
             )
             if (granted) {
-                when (vm.screen) {
-                    Screen.Library -> LibraryScreen(vm)
-                    Screen.Player -> PlayerScreen(vm)
-                    Screen.Editor -> EditorScreen(vm)
-                    Screen.Settings -> SettingsScreen(vm)
+                AnimatedContent(
+                    targetState = vm.screen,
+                    transitionSpec = {
+                        screenContentTransform(
+                            animation = vm.uiAnimation,
+                            forward = screenOrder(targetState) >= screenOrder(initialState),
+                            durationMs = vm.animDurationMs,
+                        )
+                    },
+                    label = "screen",
+                ) { screen ->
+                    when (screen) {
+                        Screen.Library -> LibraryScreen(vm)
+                        Screen.Player -> PlayerScreen(vm)
+                        Screen.Editor -> EditorScreen(vm)
+                        Screen.Settings -> SettingsScreen(vm)
+                    }
                 }
             } else {
                 PermissionScreen(
@@ -173,6 +187,13 @@ private fun NeonRoot(vm: AppViewModel) {
         }
     }
     }
+}
+
+private fun screenOrder(screen: Screen): Int = when (screen) {
+    Screen.Library -> 0
+    Screen.Player -> 1
+    Screen.Editor -> 2
+    Screen.Settings -> 3
 }
 
 @Composable

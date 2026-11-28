@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.media3.common.util.UnstableApi::class,
+)
 
 package com.apkscode.neonplay.ui.screens
 
@@ -34,13 +37,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FirstPage
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.LastPage
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -102,6 +110,7 @@ import com.apkscode.neonplay.ui.theme.LocalCyber
 import com.apkscode.neonplay.ui.theme.Neon
 import com.apkscode.neonplay.util.asClock
 import com.apkscode.neonplay.util.asSpeed
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 
@@ -129,7 +138,7 @@ fun EditorScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) {
         vm.consumeEditorSeed()?.let { entry ->
             if (clips.none { it.entry.key == entry.key }) {
-                clips.add(ClipEdit(entry))
+                clips.add(ClipEdit(entry = entry))
                 activeIndex = clips.lastIndex
             }
         }
@@ -146,12 +155,12 @@ fun EditorScreen(vm: AppViewModel) {
     }
 
     val active = clips.getOrNull(activeIndex)
-    var trimRange by remember(active?.entry?.key) {
+    var trimRange by remember(active?.uid) {
         mutableStateOf(
             (active?.trimStartMs ?: 0L).toFloat()..(active?.trimEndMs ?: 1L).toFloat(),
         )
     }
-    var speedValue by remember(active?.entry?.key) {
+    var speedValue by remember(active?.uid) {
         mutableFloatStateOf(active?.speed ?: 1f)
     }
 
@@ -192,10 +201,17 @@ fun EditorScreen(vm: AppViewModel) {
 
     fun addClip(entry: MediaEntry) {
         if (clips.none { it.entry.key == entry.key }) {
-            clips.add(ClipEdit(entry))
+            clips.add(ClipEdit(entry = entry))
             activeIndex = clips.lastIndex
         }
         showPicker = false
+    }
+
+    fun duplicateActive() {
+        if (activeIndex !in clips.indices) return
+        val copy = clips[activeIndex].copy(uid = UUID.randomUUID().toString())
+        clips.add(activeIndex + 1, copy)
+        activeIndex++
     }
 
     fun removeActive() {
@@ -335,6 +351,20 @@ fun EditorScreen(vm: AppViewModel) {
                         activeIndex++
                     }
                 },
+                onMoveFirst = {
+                    if (activeIndex > 0) {
+                        val current = clips.removeAt(activeIndex)
+                        clips.add(0, current)
+                        activeIndex = 0
+                    }
+                },
+                onMoveLast = {
+                    if (activeIndex < clips.lastIndex) {
+                        val current = clips.removeAt(activeIndex)
+                        clips.add(clips.lastIndex, current)
+                        activeIndex = clips.lastIndex
+                    }
+                },
             )
 
             Column(
@@ -389,7 +419,10 @@ fun EditorScreen(vm: AppViewModel) {
                         inactiveTrackColor = Neon.Surface3,
                     ),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
                     CyberChip(
                         "Inicio",
                         false,
@@ -400,6 +433,20 @@ fun EditorScreen(vm: AppViewModel) {
                             .coerceIn(0L, active.trimEndMs)
                         updateActive { it.copy(trimStartMs = newStart) }
                         trimRange = newStart.toFloat()..trimRange.endInclusive
+                    }
+                    CyberChip(
+                        "Fin",
+                        false,
+                        accent = accent,
+                        leading = Icons.Rounded.ContentCut,
+                    ) {
+                        val lower = (active.trimStartMs + 1L)
+                            .coerceAtMost(active.entry.durationMs.coerceAtLeast(1L))
+                        val upper = active.entry.durationMs.coerceAtLeast(lower)
+                        val newEnd = (previewPlayer.currentPosition + active.trimStartMs)
+                            .coerceIn(lower, upper)
+                        updateActive { it.copy(trimEndMs = newEnd) }
+                        trimRange = trimRange.start..newEnd.toFloat()
                     }
                     CyberChip("Reset", false, accent = accent) {
                         updateActive { it.copy(trimStartMs = 0L, trimEndMs = it.entry.durationMs) }
@@ -415,6 +462,19 @@ fun EditorScreen(vm: AppViewModel) {
                         color = Neon.Dim,
                     )
                 })
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    listOf("0.5x" to 0.5f, "1x" to 1f, "1.5x" to 1.5f, "2x" to 2f, "4x" to 4f)
+                        .forEach { (label, value) ->
+                            CyberChip(label, active.speed == value, accent = accent) {
+                                speedValue = value
+                                updateActive { it.copy(speed = value) }
+                            }
+                        }
+                }
+                Spacer(Modifier.height(7.dp))
                 CyberSlider(
                     value = speedValue,
                     onValueChange = { speedValue = it },
@@ -454,7 +514,10 @@ fun EditorScreen(vm: AppViewModel) {
 
                 Spacer(Modifier.height(14.dp))
                 SectionLabel("Audio", accent = accent)
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
                     CyberChip(
                         if (active.muted) "Silenciado" else "Con audio",
                         active.muted,
@@ -462,6 +525,9 @@ fun EditorScreen(vm: AppViewModel) {
                         leading = if (active.muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                     ) {
                         updateActive { it.copy(muted = !it.muted) }
+                    }
+                    CyberChip("Duplicar", false, accent = accent, leading = Icons.Rounded.ContentCopy) {
+                        duplicateActive()
                     }
                     CyberChip("Añadir clip", false, accent = accent, leading = Icons.Rounded.Add) {
                         showPicker = true
@@ -755,6 +821,8 @@ private fun ClipStrip(
     onAdd: () -> Unit,
     onMoveLeft: () -> Unit,
     onMoveRight: () -> Unit,
+    onMoveFirst: () -> Unit,
+    onMoveLast: () -> Unit,
 ) {
     Column {
         Row(
@@ -769,12 +837,20 @@ private fun ClipStrip(
                 color = Neon.Dim,
                 modifier = Modifier.weight(1f),
             )
-            NeonIconButton(Icons.Rounded.FastForward, "Mover izquierda", size = 30.dp, tint = accent) {
+            NeonIconButton(Icons.Rounded.FirstPage, "Al principio", size = 30.dp, tint = accent) {
+                onMoveFirst()
+            }
+            Spacer(Modifier.width(5.dp))
+            NeonIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Mover izquierda", size = 30.dp, tint = accent) {
                 onMoveLeft()
             }
             Spacer(Modifier.width(5.dp))
-            NeonIconButton(Icons.Rounded.FastForward, "Mover derecha", size = 30.dp, tint = accent) {
+            NeonIconButton(Icons.AutoMirrored.Rounded.ArrowForward, "Mover derecha", size = 30.dp, tint = accent) {
                 onMoveRight()
+            }
+            Spacer(Modifier.width(5.dp))
+            NeonIconButton(Icons.Rounded.LastPage, "Al final", size = 30.dp, tint = accent) {
+                onMoveLast()
             }
         }
         LazyRow(

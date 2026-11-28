@@ -47,13 +47,16 @@ import androidx.compose.ui.unit.dp
 import com.apkscode.neonplay.data.MediaRepository
 import com.apkscode.neonplay.ui.AppViewModel
 import com.apkscode.neonplay.ui.components.CyberBadge
+import com.apkscode.neonplay.ui.components.CyberChip
 import com.apkscode.neonplay.ui.components.CyberDialog
+import com.apkscode.neonplay.ui.components.CyberSlider
 import com.apkscode.neonplay.ui.components.CyberTopBar
 import com.apkscode.neonplay.ui.components.NeonButton
 import com.apkscode.neonplay.ui.components.NeonPanel
 import com.apkscode.neonplay.ui.components.SectionLabel
 import com.apkscode.neonplay.ui.theme.LocalCyber
 import com.apkscode.neonplay.ui.theme.Neon
+import com.apkscode.neonplay.ui.theme.UiAnimation
 
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
@@ -89,37 +92,91 @@ fun SettingsScreen(vm: AppViewModel) {
         ) {
             SectionLabel("Paleta neón", accent = accent)
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                vm.accentNames.forEachIndexed { index, name ->
-                    val selected = index == vm.accentIndex
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) accent.copy(alpha = 0.14f) else Neon.Surface.copy(alpha = 0.55f))
-                            .border(
-                                1.dp,
-                                if (selected) accent else Neon.Dim2.copy(alpha = 0.35f),
-                                RoundedCornerShape(10.dp),
+            vm.accentNames.chunked(4).forEach { rowNames ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowNames.forEach { name ->
+                        val index = vm.accentNames.indexOf(name)
+                        val colors = vm.accentColorPairs[index]
+                        val selected = index == vm.accentIndex
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) accent.copy(alpha = 0.14f) else Neon.Surface.copy(alpha = 0.55f))
+                                .border(
+                                    1.dp,
+                                    if (selected) accent else Neon.Dim2.copy(alpha = 0.35f),
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable { vm.setAccent(index) }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Box(
+                                    Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.first.copy(alpha = if (selected) 1f else 0.6f)),
+                                )
+                                Box(
+                                    Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.second.copy(alpha = if (selected) 1f else 0.6f)),
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) accent else Neon.Dim,
                             )
-                            .clickable { vm.setAccent(index) }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) accent else Neon.Dim2),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) accent else Neon.Dim,
-                        )
+                        }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            Spacer(Modifier.height(10.dp))
+            SectionLabel("Acento secundario", accent = accent2)
+            Spacer(Modifier.height(8.dp))
+            vm.accent2Names.chunked(4).forEach { rowNames ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowNames.forEach { name ->
+                        val index = vm.accent2Names.indexOf(name)
+                        val color = vm.accent2Colors[index]
+                        val selected = index == vm.accent2Index
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) color.copy(alpha = 0.14f) else Neon.Surface.copy(alpha = 0.55f))
+                                .border(
+                                    1.dp,
+                                    if (selected) color else Neon.Dim2.copy(alpha = 0.35f),
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable { vm.setAccent2(index) }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(color.copy(alpha = if (selected) 1f else 0.6f)),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) color else Neon.Dim,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
 
             Spacer(Modifier.height(18.dp))
@@ -166,6 +223,69 @@ fun SettingsScreen(vm: AppViewModel) {
             }
 
             Spacer(Modifier.height(18.dp))
+            SectionLabel("Animación de interfaz", accent = accent)
+            Spacer(Modifier.height(8.dp))
+            NeonPanel(Modifier.fillMaxWidth(), accent = accent) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(
+                        "TRANSICIÓN ENTRE PANTALLAS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Neon.Dim,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        UiAnimation.entries.take(3).forEach { animation ->
+                            CyberChip(
+                                text = motionLabel(animation),
+                                selected = vm.uiAnimation == animation,
+                                modifier = Modifier.weight(1f),
+                                onClick = { vm.updateUiAnimation(animation) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        UiAnimation.entries.drop(3).forEach { animation ->
+                            CyberChip(
+                                text = motionLabel(animation),
+                                selected = vm.uiAnimation == animation,
+                                modifier = Modifier.weight(1f),
+                                onClick = { vm.updateUiAnimation(animation) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "DURACIÓN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Neon.Dim,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "${vm.animDurationMs} MS",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accent2,
+                        )
+                    }
+                    CyberSlider(
+                        value = vm.animDurationMs.toFloat(),
+                        onValueChange = { vm.updateAnimDurationMs(it.toInt()) },
+                        modifier = Modifier.fillMaxWidth(),
+                        valueRange = 80f..250f,
+                        steps = 16,
+                        accent = accent,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
             SectionLabel("Biblioteca", accent = accent)
             Spacer(Modifier.height(8.dp))
             NeonPanel(Modifier.fillMaxWidth(), accent = accent) {
@@ -194,7 +314,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CapabilityRow("VIDEO", "MP4 • MKV • WEBM • AVI • 3GP • HDR", accent)
                     CapabilityRow("AUDIO", "MP3 • AAC • FLAC • OGG • WAV • M4A", accent2)
-                    CapabilityRow("EDITOR", "RECORTE • UNIÓN • VELOCIDAD • ROTACIÓN • FILTROS", accent)
+                    CapabilityRow("EDITOR", "RECORTE • UNIÓN • VELOCIDAD • ROTACIÓN • FLIP H/V • 8 FILTROS • M4A", accent)
                     CapabilityRow("LISTAS", "NORMAL • INTELIGENTES • M3U", accent2)
                     CapabilityRow("SALIDA", "MP4 H.264/AAC • AUDIO M4A", accent2)
                     CapabilityRow("GESTOS", "DOBLE TOQUE • VOLUMEN • BRILLO • BLOQUEO", accent)
@@ -258,6 +378,14 @@ fun SettingsScreen(vm: AppViewModel) {
             }
         }
     }
+}
+
+private fun motionLabel(animation: UiAnimation): String = when (animation) {
+    UiAnimation.NONE -> "NINGUNA"
+    UiAnimation.FADE -> "FUNDIDO"
+    UiAnimation.SLIDE -> "DESLIZAR"
+    UiAnimation.ZOOM -> "ZOOM"
+    UiAnimation.GLITCH -> "GLITCH"
 }
 
 @Composable

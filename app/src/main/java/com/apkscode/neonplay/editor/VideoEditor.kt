@@ -1,3 +1,5 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.apkscode.neonplay.editor
 
 import android.content.ContentValues
@@ -12,6 +14,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.Presentation
@@ -42,6 +45,9 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
+
+private fun fx(value: Float, min: Float, max: Float): Float = value.coerceIn(min, max)
 
 enum class CyberFilter(val label: String) {
     NONE("ORIGINAL"),
@@ -52,9 +58,14 @@ enum class CyberFilter(val label: String) {
     INVERT("INVERTIR"),
     VHS("VHS"),
     SOLAR("SOLAR"),
+    BRILLO("BRILLO"),
+    FRIO("FRÍO"),
+    CALIDO("CÁLIDO"),
+    SEPIA("SEPIA"),
 }
 
 data class ClipEdit(
+    val uid: String = UUID.randomUUID().toString(),
     val entry: MediaEntry,
     val trimStartMs: Long = 0L,
     val trimEndMs: Long = entry.durationMs,
@@ -100,37 +111,107 @@ object VideoEditor {
     fun filterEffects(filter: CyberFilter): List<Effect> = when (filter) {
         CyberFilter.NONE -> emptyList()
         CyberFilter.NEON -> listOf(
-            HslAdjustment.Builder().adjustSaturation(28f).adjustLightness(4f).build(),
-            Contrast(1.18f),
-            RgbAdjustment.Builder().setRedScale(1.06f).setGreenScale(0.98f).setBlueScale(1.24f).build(),
+            HslAdjustment.Builder()
+                .adjustSaturation(fx(28f, -100f, 100f))
+                .adjustLightness(fx(4f, -100f, 100f))
+                .build(),
+            Contrast(fx(1.18f, -1f, 1f)),
+            RgbAdjustment.Builder()
+                .setRedScale(fx(1.06f, 0f, 2f))
+                .setGreenScale(fx(0.98f, 0f, 2f))
+                .setBlueScale(fx(1.24f, 0f, 2f))
+                .build(),
         )
         CyberFilter.MAGENTA -> listOf(
-            RgbAdjustment.Builder().setRedScale(1.32f).setGreenScale(0.78f).setBlueScale(1.22f).build(),
-            Contrast(1.12f),
-            HslAdjustment.Builder().adjustSaturation(15f).build(),
+            RgbAdjustment.Builder()
+                .setRedScale(fx(1.32f, 0f, 2f))
+                .setGreenScale(fx(0.78f, 0f, 2f))
+                .setBlueScale(fx(1.22f, 0f, 2f))
+                .build(),
+            Contrast(fx(1.12f, -1f, 1f)),
+            HslAdjustment.Builder().adjustSaturation(fx(15f, -100f, 100f)).build(),
         )
         CyberFilter.ACID -> listOf(
-            RgbAdjustment.Builder().setRedScale(0.82f).setGreenScale(1.28f).setBlueScale(0.74f).build(),
-            HslAdjustment.Builder().adjustSaturation(22f).build(),
-            Contrast(1.08f),
+            RgbAdjustment.Builder()
+                .setRedScale(fx(0.82f, 0f, 2f))
+                .setGreenScale(fx(1.28f, 0f, 2f))
+                .setBlueScale(fx(0.74f, 0f, 2f))
+                .build(),
+            HslAdjustment.Builder().adjustSaturation(fx(22f, -100f, 100f)).build(),
+            Contrast(fx(1.08f, -1f, 1f)),
         )
         CyberFilter.NOIR -> listOf(
             RgbFilter.createGrayscaleFilter(),
-            Contrast(1.38f),
+            Contrast(fx(1.38f, -1f, 1f)),
         )
         CyberFilter.INVERT -> listOf(
             RgbFilter.createInvertedFilter(),
-            Contrast(1.10f),
+            Contrast(fx(1.10f, -1f, 1f)),
         )
         CyberFilter.VHS -> listOf(
-            RgbAdjustment.Builder().setRedScale(1.16f).setGreenScale(0.96f).setBlueScale(1.10f).build(),
-            HslAdjustment.Builder().adjustSaturation(-8f).adjustLightness(3f).build(),
-            Contrast(1.20f),
+            RgbAdjustment.Builder()
+                .setRedScale(fx(1.16f, 0f, 2f))
+                .setGreenScale(fx(0.96f, 0f, 2f))
+                .setBlueScale(fx(1.10f, 0f, 2f))
+                .build(),
+            HslAdjustment.Builder()
+                .adjustSaturation(fx(-8f, -100f, 100f))
+                .adjustLightness(fx(3f, -100f, 100f))
+                .build(),
+            Contrast(fx(1.20f, -1f, 1f)),
         )
         CyberFilter.SOLAR -> listOf(
-            RgbAdjustment.Builder().setRedScale(1.22f).setGreenScale(1.06f).setBlueScale(0.72f).build(),
-            HslAdjustment.Builder().adjustHue(8f).adjustSaturation(30f).build(),
-            Contrast(1.14f),
+            RgbAdjustment.Builder()
+                .setRedScale(fx(1.22f, 0f, 2f))
+                .setGreenScale(fx(1.06f, 0f, 2f))
+                .setBlueScale(fx(0.72f, 0f, 2f))
+                .build(),
+            HslAdjustment.Builder()
+                .adjustHue(fx(8f, -180f, 180f))
+                .adjustSaturation(fx(30f, -100f, 100f))
+                .build(),
+            Contrast(fx(1.14f, -1f, 1f)),
+        )
+        CyberFilter.BRILLO -> listOf(
+            Brightness(fx(0.14f, -1f, 1f)),
+            HslAdjustment.Builder()
+                .adjustSaturation(fx(12f, -100f, 100f))
+                .adjustLightness(fx(12f, -100f, 100f))
+                .build(),
+            Contrast(fx(0.40f, -1f, 1f)),
+        )
+        CyberFilter.FRIO -> listOf(
+            RgbAdjustment.Builder()
+                .setRedScale(fx(0.86f, 0f, 2f))
+                .setGreenScale(fx(0.98f, 0f, 2f))
+                .setBlueScale(fx(1.26f, 0f, 2f))
+                .build(),
+            HslAdjustment.Builder()
+                .adjustHue(fx(12f, -180f, 180f))
+                .adjustSaturation(fx(18f, -100f, 100f))
+                .build(),
+            Brightness(fx(-0.04f, -1f, 1f)),
+        )
+        CyberFilter.CALIDO -> listOf(
+            RgbAdjustment.Builder()
+                .setRedScale(fx(1.24f, 0f, 2f))
+                .setGreenScale(fx(0.94f, 0f, 2f))
+                .setBlueScale(fx(0.72f, 0f, 2f))
+                .build(),
+            HslAdjustment.Builder()
+                .adjustHue(fx(-12f, -180f, 180f))
+                .adjustSaturation(fx(16f, -100f, 100f))
+                .build(),
+            Brightness(fx(0.03f, -1f, 1f)),
+        )
+        CyberFilter.SEPIA -> listOf(
+            RgbFilter.createGrayscaleFilter(),
+            RgbAdjustment.Builder()
+                .setRedScale(fx(1f, 0f, 2f))
+                .setGreenScale(fx(0.82f, 0f, 2f))
+                .setBlueScale(fx(0.58f, 0f, 2f))
+                .build(),
+            Brightness(fx(0.05f, -1f, 1f)),
         )
     }
 

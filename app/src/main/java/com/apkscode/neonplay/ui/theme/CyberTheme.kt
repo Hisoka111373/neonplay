@@ -24,6 +24,10 @@ object Neon {
     val Yellow = Color(0xFFF9F871)
     val Purple = Color(0xFF7A5CFF)
     val Orange = Color(0xFFFF8A00)
+    val Verde = Color(0xFF22FFB3)
+    val Plata = Color(0xFFD6E6FF)
+    val Rosa = Color(0xFFFF5FA8)
+    val Nocturno = Color(0xFF3D6BFF)
     val Danger = Color(0xFFFF3B5C)
 
     val Bg = Color(0xFF04060D)
@@ -45,6 +49,8 @@ data class CyberPalette(
     val grid: Boolean = true,
     val hud: Boolean = true,
     val glow: Boolean = true,
+    val animation: UiAnimation = UiAnimation.FADE,
+    val animDurationMs: Int = 200,
 )
 
 val LocalCyber = staticCompositionLocalOf { CyberPalette() }

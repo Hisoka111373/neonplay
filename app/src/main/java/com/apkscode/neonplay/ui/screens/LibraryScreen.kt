@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -72,7 +74,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +101,7 @@ import com.apkscode.neonplay.data.SmartRule
 import com.apkscode.neonplay.data.SortMode
 import com.apkscode.neonplay.playback.PlayerEngine
 import com.apkscode.neonplay.ui.AppViewModel
+import com.apkscode.neonplay.ui.LibraryScrollSnapshot
 import com.apkscode.neonplay.ui.components.CyberBadge
 import com.apkscode.neonplay.ui.components.CyberChip
 import com.apkscode.neonplay.ui.components.CyberDialog
@@ -116,6 +121,7 @@ import com.apkscode.neonplay.util.asBytes
 import com.apkscode.neonplay.util.asClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
@@ -235,6 +241,38 @@ fun LibraryScreen(vm: AppViewModel) {
         }
     }
 
+    val scrollKey = vm.libraryScrollKey()
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+    val useGrid = vm.tab == LibraryTab.VIDEOS && vm.gridMode
+
+    LaunchedEffect(scrollKey, filtered) {
+        if (filtered.isEmpty()) return@LaunchedEffect
+        val snapshot = vm.consumeLibraryScroll(scrollKey) ?: return@LaunchedEffect
+        val target = snapshot.anchorKey?.let { key -> filtered.indexOfFirst { it.key == key } }
+            ?.takeIf { it >= 0 }
+            ?: snapshot.index.coerceIn(filtered.indices)
+        if (useGrid) {
+            gridState.scrollToItem(target, snapshot.offset)
+        } else {
+            listState.scrollToItem(target, snapshot.offset)
+        }
+    }
+
+    LaunchedEffect(scrollKey, gridState, listState, filtered) {
+        snapshotFlow {
+            if (useGrid) {
+                gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+            } else {
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            }
+        }.collect { (index, offset) ->
+            if (vm.hasLibraryScroll(scrollKey)) return@collect
+            val anchor = filtered.getOrNull(index)?.key
+            vm.saveLibraryScroll(scrollKey, LibraryScrollSnapshot(anchor, index, offset))
+        }
+    }
+
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Header(
             accent = accent,
@@ -334,6 +372,7 @@ fun LibraryScreen(vm: AppViewModel) {
                     accent = accent,
                 )
                 vm.tab == LibraryTab.VIDEOS && vm.gridMode -> LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(158.dp),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -356,6 +395,7 @@ fun LibraryScreen(vm: AppViewModel) {
                     }
                 }
                 else -> LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize(),
